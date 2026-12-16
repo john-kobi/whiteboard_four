@@ -569,8 +569,10 @@
     const foot = mk('div', 'cf'); kbBtn = mk('button', '', '⌨ ▲'); kbBtn.title = 'Show or hide the keypad'; kbBtn.onclick = () => setKp(kpOpen ? 0 : 1); foot.append(kbBtn);
     left.append(tb, rowsEl, foot);
     const gwrap = mk('div', 'cg'); cvs = mk('canvas'); ctx = cvs.getContext('2d');
-    const zb = mk('div', 'zb'), zi = mk('button', '', '+'), zo = mk('button', '', '−'), zh = mk('button', '', '⌂');
-    zi.onclick = () => zoom(1.4); zo.onclick = () => zoom(1 / 1.4); zh.onclick = () => { view = null; draw(); }; zi.title = 'Zoom in'; zo.title = 'Zoom out'; zh.title = 'Reset view'; zb.append(zi, zo, zh);
+    const zb = mk('div', 'zb'), zi = mk('button', '', '+'), zo = mk('button', '', '−'), zh = mk('button', '', '⌂'), zc = mk('button', '', '📷');
+    zc.title = 'Put a picture of this graph on the board'; zc.style.fontSize = '15px';
+    zc.onclick = () => { draw(); cvs.toBlob(bl => { if (bl && window.WBAddFile) window.WBAddFile(new File([bl], 'graph.png', { type: 'image/png' })); }, 'image/png'); };
+    zi.onclick = () => zoom(1.4); zo.onclick = () => zoom(1 / 1.4); zh.onclick = () => { view = null; draw(); }; zi.title = 'Zoom in'; zo.title = 'Zoom out'; zh.title = 'Reset view'; zb.append(zi, zo, zh, zc);
     gwrap.append(cvs, zb); body.append(left, gwrap);
     kp = mk('div', 'kp'); kp.hidden = true;
     const rz = mk('div', 'rz'); rz.title = 'Resize';
