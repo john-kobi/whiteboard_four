@@ -31,7 +31,11 @@ if (process.env.DATABASE_URL) {
 } else console.log('Storage: local files in ' + DIR + ' (lost on hosts with ephemeral disks, e.g. Render Free)');
 
 const nbFile = id => path.join(DIR, id + '.json');
-const blank = () => ({ boards: [{ id: 'b1', name: 'Board 1' }], strokes: { b1: [] }, images: {} });
+// A board's page look: black background, thin white grid by default.
+const DEFS = { bg: '#000000', on: 1, t: 0.5, sp: 40, c: '#ffffff' };
+const HEX = /^#[0-9a-fA-F]{6}$/, num = (v, lo, hi, d) => Number.isFinite(+v) ? Math.min(hi, Math.max(lo, +v)) : d;
+const cleanS = s => { s = s || {}; return { bg: HEX.test(s.bg) ? s.bg : DEFS.bg, on: s.on ? 1 : 0, t: num(s.t, 0.5, 5, DEFS.t), sp: num(s.sp, 10, 200, DEFS.sp), c: HEX.test(s.c) ? s.c : DEFS.c }; };
+const blank = () => ({ boards: [{ id: 'b1', name: 'Board 1', s: { ...DEFS } }], strokes: { b1: [] }, images: {} });
 async function readNb(id) { // null when the notebook has never been saved
   let n = null;
   if (pool) { await dbReady; const r = await pool.query('SELECT data FROM notebooks WHERE id=$1', [id]); n = r.rows[0] && r.rows[0].data; } // errors propagate: never start blank over real data
@@ -209,7 +213,11 @@ wss.on('connection', ws => {
     const S = n.strokes; let out = m.toString();
     if (d.t === 'board') {
       if (typeof d.id !== 'string' || n.boards.length >= 50 || S[d.id]) return;
-      n.boards.push({ id: d.id.slice(0, 40), name: String(d.name).slice(0, 40) }); S[d.id] = [];
+      const bd = { id: d.id.slice(0, 40), name: String(d.name).slice(0, 40), s: cleanS(d.s) };
+      n.boards.push(bd); S[d.id] = []; out = JSON.stringify({ t: 'board', ...bd });
+    } else if (d.t === 'bset') {
+      const b = n.boards.find(b => b.id === d.id); if (!b) return;
+      b.s = cleanS(d.s); out = JSON.stringify({ t: 'bset', id: b.id, s: b.s });
     } else if (d.t === 'ren') {
       const b = n.boards.find(b => b.id === d.id); if (!b) return;
       b.name = String(d.name).slice(0, 40);
