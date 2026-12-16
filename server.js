@@ -32,7 +32,7 @@ if (process.env.DATABASE_URL) {
 
 const nbFile = id => path.join(DIR, id + '.json');
 // A board's page look: black background, thin white grid by default.
-const DEFS = { bg: '#000000', on: 1, t: 0.5, sp: 40, c: '#ffffff' };
+const DEFS = { bg: '#000000', on: 1, t: 0.5, sp: 55, c: '#3b3b3b' };
 const HEX = /^#[0-9a-fA-F]{6}$/, num = (v, lo, hi, d) => Number.isFinite(+v) ? Math.min(hi, Math.max(lo, +v)) : d;
 const cleanS = s => { s = s || {}; return { bg: HEX.test(s.bg) ? s.bg : DEFS.bg, on: s.on ? 1 : 0, t: num(s.t, 0.5, 5, DEFS.t), sp: num(s.sp, 10, 200, DEFS.sp), c: HEX.test(s.c) ? s.c : DEFS.c }; };
 const blank = () => ({ boards: [{ id: 'b1', name: 'Board 1', s: { ...DEFS } }], strokes: { b1: [] }, images: {} });
