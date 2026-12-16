@@ -16,7 +16,7 @@ const imgCache = new Map();
 let v = { x: 0, y: 0, k: 1 }, dpr = 1, dirty = 1, ws, cs = null, pan = null, zm = null, ready = 0;
 const S = { pen: 4, eraser: 24 }, HS = {}, P = new Map();
 // Page background and grid belong to each board (stored in the notebook, so everyone sees the same). New boards start black with a thin white grid.
-const DEF = { bg: '#000000', on: 1, t: 0.5, sp: 40, c: '#ffffff' }, LK = Object.keys(DEF), G = { ...DEF };
+const DEF = { bg: '#000000', on: 1, t: 0.5, sp: 55, c: '#3b3b3b' }, LK = Object.keys(DEF), G = { ...DEF };
 let legacy = { bg: '#ffffff', on: 1, t: 1, sp: 40, c: '#d0d7e2' }; // boards made before this existed keep the look this browser had
 try { const o = JSON.parse(localStorage.getItem('wb_settings') || '{}'); LK.forEach(k => { if (k in o) legacy[k] = o[k]; }); } catch (e) {}
 let tap = null, spaceDown = 0;
@@ -57,7 +57,7 @@ function on(d) {
   else if (d.t === 'board') { if (!boards.some(b => b.id === d.id)) { boards.push({ id: d.id, name: d.name, s: d.s }); strokes[d.id] = []; tabs(); } }
   else if (d.t === 'bset') { const b = boards.find(b => b.id === d.id); if (b) { b.s = d.s; if (d.id === cur) loadLook(); } }
   else if (d.t === 'nbdel') { nb = ''; setReady(0); $('msg').hidden = false; $('msg').textContent = 'This notebook was deleted. Going to the notebooks page…'; setTimeout(() => { location.href = 'notebooks.html'; }, 2500); return; }
-  else if (d.t === 'nbren') { nb = d.to; try { history.replaceState(null, '', '?nb=' + nb); } catch (e) {} $('nbn').value = nb; toast('Notebook renamed to "' + nb + '". Use the new link to share it.'); return; }
+  else if (d.t === 'nbren') { nb = d.to; try { history.replaceState(null, '', '?nb=' + nb); } catch (e) {} toast('Notebook renamed to "' + nb + '". Use the new link to share it.'); return; }
   else if (d.t === 'ren') { const b = boards.find(b => b.id === d.id); if (b) { b.name = d.name; tabs(); } }
   else if (d.t === 'bdel') { if (cur === d.id) toast('This board was deleted by someone else.'); removeBoard(d.id); }
   else if (d.t === 'iadd') { const I = images[d.b] || (images[d.b] = []); if (!I.some(x => x.id === d.i.id)) I.push(d.i); }
@@ -132,7 +132,10 @@ function zoomAt(x, y, f) {
   const k = Math.min(8, Math.max(0.1, v.k * f)); f = k / v.k;
   v.x = x - (x - v.x) * f; v.y = y - (y - v.y) * f; v.k = k; dirty = 1;
   $('zl').textContent = Math.round(k * 100) + '%';
+  let pre = 0; document.querySelectorAll('[data-z]').forEach(b => { const on = Math.abs(+b.dataset.z - k) < 0.005; b.classList.toggle('on', on); pre = pre || on; });
+  $('zl').hidden = pre; // the % readout only shows when you are between the preset sizes
 }
+document.querySelectorAll('[data-z]').forEach(b => b.onclick = () => zoomAt(cw / 2, ch / 2, +b.dataset.z / v.k)); // 50% / 100% / 200% around the middle of the view
 $('zl').onclick = () => zoomAt(cw / 2, ch / 2, 1 / v.k); // back to 100% around the middle of what you are looking at
 
 cv.onpointerdown = e => {
@@ -384,11 +387,7 @@ addEventListener('keydown', e => { if (e.key === 'Escape') $('gp').hidden = true
 addEventListener('keydown', e => { if (e.code === 'Space' && !/INPUT|SELECT|TEXTAREA/.test(e.target.tagName) && !(e.target.closest && e.target.closest('#calc'))) { spaceDown = 1; e.preventDefault(); } });
 addEventListener('keyup', e => { if (e.code === 'Space') { if (spaceDown) e.preventDefault(); spaceDown = 0; } }); // (stops a focused toolbar button being 'pressed' by the space bar)
 addEventListener('blur', () => { spaceDown = 0; });
-$('sh').onclick = async () => {
-  try { await navigator.clipboard.writeText(link()); $('sh').textContent = '✔ Copied'; }
-  catch { prompt('Copy this link to invite others', link()); }
-  setTimeout(() => { $('sh').textContent = '🔗 Share'; }, 1500);
-};
+
 
 $('ft').onclick = () => { fingerDraw = 1 - fingerDraw; $('ft').textContent = fingerDraw ? '☝ Finger: Draw' : '☝ Finger: Pan'; };
 if (!('ontouchstart' in window) && !navigator.maxTouchPoints) $('ft').hidden = true; // only useful on touchscreens
@@ -405,6 +404,4 @@ $('cb').onclick = () => {
   document.head.append(s);
 };
 $('hm').onclick = () => { location.href = 'notebooks.html'; };
-$('nbn').value = nb;
-$('nbn').onchange = e => { const n = cl(e.target.value); if (n) location.search = '?nb=' + n; };
-setTool('pen'); loadLook(); tabs(); ub(); render(); conn();
+zoomAt(0, 0, 1); setTool('pen'); loadLook(); tabs(); ub(); render(); conn();
