@@ -52,6 +52,7 @@ function on(d) {
   if (d.t === 'init') { boards = d.boards; strokes = d.strokes; images = d.images || {}; sel = null; updIb(); if (wantBoard && boards.some(b => b.id === wantBoard)) cur = wantBoard; wantBoard = null;
     if (!boards.some(b => b.id === cur)) cur = boards[0].id; tabs(); ub(); setReady(1); }
   else if (d.t === 'board') { if (!boards.some(b => b.id === d.id)) { boards.push({ id: d.id, name: d.name }); strokes[d.id] = []; tabs(); } }
+  else if (d.t === 'nbdel') { nb = ''; setReady(0); $('msg').hidden = false; $('msg').textContent = 'This notebook was deleted. Going to the notebooks page…'; setTimeout(() => { location.href = 'notebooks.html'; }, 2500); return; }
   else if (d.t === 'nbren') { nb = d.to; try { history.replaceState(null, '', '?nb=' + nb); } catch (e) {} $('nbn').value = nb; toast('Notebook renamed to "' + nb + '". Use the new link to share it.'); return; }
   else if (d.t === 'ren') { const b = boards.find(b => b.id === d.id); if (b) { b.name = d.name; tabs(); } }
   else if (d.t === 'bdel') { if (cur === d.id) toast('This board was deleted by someone else.'); removeBoard(d.id); }
