@@ -84,6 +84,20 @@ const srv = http.createServer((q, r) => {
     listNbs().then(l => r.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }).end(JSON.stringify(l)), e => { console.error(e.message); r.writeHead(500).end('Error'); });
     return;
   }
+  if (q.method === 'POST' && f === '/api/notebooks/delete') {
+    let body = '', big = 0;
+    q.on('data', c => { body += c; if (body.length > 20000) { big = 1; q.destroy(); } });
+    q.on('end', async () => {
+      if (big) return;
+      const J = (c, o) => r.writeHead(c, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }).end(JSON.stringify(o));
+      let ids; try { ids = JSON.parse(body).ids; } catch (e) {}
+      if (!Array.isArray(ids) || !ids.length || ids.length > 100 || !ids.every(x => typeof x === 'string' && /^[\w-]{1,40}$/.test(x))) return J(400, { err: 'bad' });
+      const done = [], failed = [];
+      for (const id of new Set(ids)) { try { if (await deleteNb(id) === 'ok') done.push(id); } catch (e) { console.error('delete failed for', id + ':', e.message); failed.push(id); } }
+      J(failed.length ? 500 : 200, { deleted: done, failed });
+    });
+    return;
+  }
   const rm = q.method === 'POST' && f.match(/^\/api\/notebook\/([\w-]{1,40})\/rename$/);
   if (rm) {
     let body = '', big = 0;
@@ -166,10 +180,20 @@ async function renameNb(from, to) {
   return 'ok';
 }
 
+// Delete = remove the notebook from storage. Anyone still viewing it is told, and their further edits are ignored (so it cannot reappear).
+async function deleteNb(id) {
+  if (!nbs[id] && !(await readNb(id))) return 'gone';
+  clearTimeout(timers[id]); delete timers[id]; delete dirtyAt[id]; pending.delete(id); delete nbs[id];
+  if (rooms[id]) { const m = JSON.stringify({ t: 'nbdel' }); for (const c of rooms[id]) { c.drop(); if (c.readyState === 1) c.send(m); } delete rooms[id]; }
+  await removeNb(id).catch(e => { if (e.code !== 'ENOENT') throw e; });
+  return 'ok';
+}
+
 const wss = new WebSocketServer({ server: srv, maxPayload: 2 * 1024 * 1024 });
 wss.on('connection', ws => {
   let id, n;
   ws.setId = v => { id = v; };
+  ws.drop = () => { n = null; }; // notebook deleted: ignore anything else this client sends
   ws.on('message', m => { try {
     let d; try { d = JSON.parse(m); } catch { return; }
     if (d.t === 'join') {
