@@ -14,9 +14,12 @@ let boards = [{ id: 'b1', name: 'Board 1' }], strokes = { b1: [] }, cur = 'b1', 
 let images = {}, sel = null, drag = null, fingerDraw = 0;
 const imgCache = new Map();
 let v = { x: 0, y: 0, k: 1 }, dpr = 1, dirty = 1, ws, cs = null, pan = null, zm = null, ready = 0;
-const S = { pen: 4, eraser: 24 }, HS = {}, P = new Map(), G = { on: 1, t: 1, c: '#d0d7e2', sp: 40, bg: '#ffffff' };
-try { Object.assign(G, JSON.parse(localStorage.getItem('wb_settings') || '{}')); } catch (e) {}
-const saveG = () => { try { localStorage.setItem('wb_settings', JSON.stringify(G)); } catch (e) {} };
+const S = { pen: 4, eraser: 24 }, HS = {}, P = new Map();
+// Page background and grid belong to each board (stored in the notebook, so everyone sees the same). New boards start black with a thin white grid.
+const DEF = { bg: '#000000', on: 1, t: 0.5, sp: 40, c: '#ffffff' }, LK = Object.keys(DEF), G = { ...DEF };
+let legacy = { bg: '#ffffff', on: 1, t: 1, sp: 40, c: '#d0d7e2' }; // boards made before this existed keep the look this browser had
+try { const o = JSON.parse(localStorage.getItem('wb_settings') || '{}'); LK.forEach(k => { if (k in o) legacy[k] = o[k]; }); } catch (e) {}
+let tap = null, spaceDown = 0;
 const hs = () => HS[cur] || (HS[cur] = { u: [], r: [] });
 const cc = () => (tool === 'hand' ? 'grab' : tool === 'select' ? 'default' : 'crosshair');
 
@@ -50,8 +53,9 @@ const send = o => { if (ready && ws.readyState === 1) ws.send(JSON.stringify(o))
 function on(d) {
   const A = d.b && (strokes[d.b] || (strokes[d.b] = []));
   if (d.t === 'init') { boards = d.boards; strokes = d.strokes; images = d.images || {}; sel = null; updIb(); if (wantBoard && boards.some(b => b.id === wantBoard)) cur = wantBoard; wantBoard = null;
-    if (!boards.some(b => b.id === cur)) cur = boards[0].id; tabs(); ub(); setReady(1); }
-  else if (d.t === 'board') { if (!boards.some(b => b.id === d.id)) { boards.push({ id: d.id, name: d.name }); strokes[d.id] = []; tabs(); } }
+    if (!boards.some(b => b.id === cur)) cur = boards[0].id; loadLook(); tabs(); ub(); setReady(1); }
+  else if (d.t === 'board') { if (!boards.some(b => b.id === d.id)) { boards.push({ id: d.id, name: d.name, s: d.s }); strokes[d.id] = []; tabs(); } }
+  else if (d.t === 'bset') { const b = boards.find(b => b.id === d.id); if (b) { b.s = d.s; if (d.id === cur) loadLook(); } }
   else if (d.t === 'nbdel') { nb = ''; setReady(0); $('msg').hidden = false; $('msg').textContent = 'This notebook was deleted. Going to the notebooks page…'; setTimeout(() => { location.href = 'notebooks.html'; }, 2500); return; }
   else if (d.t === 'nbren') { nb = d.to; try { history.replaceState(null, '', '?nb=' + nb); } catch (e) {} $('nbn').value = nb; toast('Notebook renamed to "' + nb + '". Use the new link to share it.'); return; }
   else if (d.t === 'ren') { const b = boards.find(b => b.id === d.id); if (b) { b.name = d.name; tabs(); } }
@@ -110,7 +114,7 @@ function hit(s, q, r) {
 function wh(p) { // whole-line eraser
   const r = S.eraser / 2 / v.k;
   for (const s of (strokes[cs.b] || []).slice())
-    if (!s.e && hit(s, p, r + s.w / 2)) { cs.gx.push(s); ap({ b: cs.b, add: [], rem: [s] }); }
+    if (!s.e && hit(s, p, r + (s.q || s.w) / v.k / 2)) { cs.gx.push(s); ap({ b: cs.b, add: [], rem: [s] }); }
 }
 function fl() {
   if (!cs || !cs.s) return;
@@ -129,18 +133,27 @@ function zoomAt(x, y, f) {
   v.x = x - (x - v.x) * f; v.y = y - (y - v.y) * f; v.k = k; dirty = 1;
   $('zl').textContent = Math.round(k * 100) + '%';
 }
-$('zl').onclick = () => { v = { x: 0, y: 0, k: 1 }; zoomAt(0, 0, 1); };
+$('zl').onclick = () => zoomAt(cw / 2, ch / 2, 1 / v.k); // back to 100% around the middle of what you are looking at
 
 cv.onpointerdown = e => {
   cr = cv.getBoundingClientRect(); // fresh position in case the page was nudged
   if (e.pointerType === 'touch' && [...P.values()].some(o => o.t === 'pen')) return; // palm rejection while the pen is down
   if (e.pointerType === 'pen') { for (const [id, o] of [...P]) if (o.t === 'touch') P.delete(id); pan = null; zm = null; }
   cv.setPointerCapture(e.pointerId); P.set(e.pointerId, { x: e.clientX - cr.left, y: e.clientY - cr.top, t: e.pointerType });
-  if (P.size > 1) { endDraw(); pan = null; zm = gm(); return; }
-  if (e.pointerType === 'touch' && !fingerDraw) { pan = 1; return; } // one finger moves the page
+  if (P.size > 1) { endDraw(); pan = null; tap = null; zm = gm(); return; }
+  if (spaceDown && e.pointerType === 'mouse') { pan = 1; cv.style.cursor = 'grabbing'; return; }
+  if (e.pointerType === 'touch' && !fingerDraw) { // one finger moves the page, unless it grabs the selected image
+    const cu = selImg();
+    if (cu && !cu.l && ready) {
+      const hd = handleAt(cu, e, 28), p0 = pt(e), o = { x: cu.x, y: cu.y, w: cu.w, h: cu.h };
+      if (hd >= 0) { drag = { t: 'r', im: cu, hd, b: cur, ts: 0, o }; return; }
+      if (p0[0] >= cu.x && p0[0] <= cu.x + cu.w && p0[1] >= cu.y && p0[1] <= cu.y + cu.h) { drag = { t: 'm', im: cu, b: cur, ts: 0, sx: p0[0], sy: p0[1], o }; tap = { x: e.clientX, y: e.clientY, t: Date.now() }; return; }
+    }
+    pan = 1; tap = { x: e.clientX, y: e.clientY, t: Date.now() }; return;
+  }
   if (tool === 'select' && !e.button) { // select / move / resize images; dragging empty space pans
     const p = pt(e), cu = selImg();
-    if (cu && !cu.l && ready) { const hd = handleAt(cu, e); if (hd >= 0) { drag = { t: 'r', im: cu, hd, b: cur, ts: 0, o: { x: cu.x, y: cu.y, w: cu.w, h: cu.h } }; return; } }
+    if (cu && !cu.l && ready) { const hd = handleAt(cu, e, e.pointerType === 'touch' ? 28 : 12); if (hd >= 0) { drag = { t: 'r', im: cu, hd, b: cur, ts: 0, o: { x: cu.x, y: cu.y, w: cu.w, h: cu.h } }; return; } }
     const h = imgAt(p); sel = h ? h.id : null; updIb(); dirty = 1;
     if (h && !h.l && ready) drag = { t: 'm', im: h, b: cur, ts: 0, sx: p[0], sy: p[1], o: { x: h.x, y: h.y, w: h.w, h: h.h } };
     else if (!h) { pan = 1; cv.style.cursor = 'grabbing'; }
@@ -150,7 +163,7 @@ cv.onpointerdown = e => {
   if (e.button || !ready) return;
   const p = pt(e);
   if (tool === 'pen' || $('em').value === 'p') {
-    const s = { id: uid(), c: $('col').value, w: S[tool] / v.k, e: tool === 'eraser' ? 1 : 0, p: [p] };
+    const s = { id: uid(), c: $('col').value, w: S[tool] / v.k, q: S[tool], e: tool === 'eraser' ? 1 : 0, p: [p] };
     cs = { s, b: cur, pend: [], tm: 0 };
     (strokes[cur] || (strokes[cur] = [])).push(s); send({ t: 'add', b: cur, s }); dirty = 1;
   } else { cs = { gx: [], b: cur }; wh(p); }
@@ -158,6 +171,7 @@ cv.onpointerdown = e => {
 cv.onpointermove = e => {
   const o = P.get(e.pointerId); if (!o) return;
   const ex = e.clientX - cr.left, ey = e.clientY - cr.top, dx = ex - o.x, dy = ey - o.y; o.x = ex; o.y = ey;
+  if (tap && Math.hypot(e.clientX - tap.x, e.clientY - tap.y) > 10) tap = null;
   if (P.size > 1) { // two fingers: move the page and pinch to zoom
     const n = gm();
     if (zm) { v.x += n.x - zm.x; v.y += n.y - zm.y; zoomAt(n.x, n.y, n.d / zm.d); }
@@ -172,6 +186,10 @@ cv.onpointermove = e => {
 };
 cv.onpointerup = cv.onpointercancel = e => {
   if (!P.has(e.pointerId)) return; // e.g. a rejected palm touch
+  if (tap && e.type === 'pointerup' && P.size === 1 && Date.now() - tap.t < 600) { // a quick tap with one finger selects (or deselects) an image
+    const h = imgAt(pt(e)), ns = h ? h.id : null; if (ns !== sel) { sel = ns; updIb(); dirty = 1; }
+  }
+  tap = null;
   const wasZoom = !!zm; P.delete(e.pointerId); if (P.size < 2) zm = null;
   if (!P.size) { pan = null; cv.style.cursor = cc(); } else if (wasZoom && P.size === 1) pan = 1; // keep panning with the remaining finger
   endDraw();
@@ -184,16 +202,17 @@ cv.addEventListener('wheel', e => { // trackpad two-finger swipe up/down (or mou
 // ---------- rendering ----------
 function ds(c, s) {
   c.globalCompositeOperation = s.e ? 'destination-out' : 'source-over';
-  c.strokeStyle = c.fillStyle = s.c; c.lineWidth = s.w; c.lineCap = c.lineJoin = 'round';
+  const lw = (s.q || s.w) / v.k; // pen width is fixed on screen: it does not grow or shrink when you zoom
+  c.strokeStyle = c.fillStyle = s.c; c.lineWidth = lw; c.lineCap = c.lineJoin = 'round';
   const p = s.p; c.beginPath();
-  if (p.length === 1) { c.arc(p[0][0], p[0][1], s.w / 2, 0, 7); c.fill(); return; }
+  if (p.length === 1) { c.arc(p[0][0], p[0][1], lw / 2, 0, 7); c.fill(); return; }
   c.moveTo(p[0][0], p[0][1]);
   for (let i = 1; i < p.length - 1; i++) c.quadraticCurveTo(p[i][0], p[i][1], (p[i][0] + p[i + 1][0]) / 2, (p[i][1] + p[i + 1][1]) / 2);
   c.lineTo(p[p.length - 1][0], p[p.length - 1][1]); c.stroke();
 }
 function grid() {
   const s = G.sp * v.k * dpr; if (s < 6) return;
-  g.beginPath(); g.strokeStyle = G.c; g.lineWidth = Math.max(0.5, G.t * v.k * dpr);
+  g.beginPath(); g.strokeStyle = G.c; g.lineWidth = Math.max(0.5, G.t * dpr);
   const ox = ((v.x * dpr) % s + s) % s, oy = ((v.y * dpr) % s + s) % s;
   for (let x = ox; x < cv.width; x += s) { g.moveTo(x, 0); g.lineTo(x, cv.height); }
   for (let y = oy; y < cv.height; y += s) { g.moveTo(0, y); g.lineTo(cv.width, y); }
@@ -221,9 +240,9 @@ function getImg(m) {
 }
 const selImg = () => (images[cur] || []).find(m => m.id === sel);
 function imgAt(p) { const I = images[cur] || []; for (let i = I.length - 1; i >= 0; i--) { const m = I[i]; if (p[0] >= m.x && p[0] <= m.x + m.w && p[1] >= m.y && p[1] <= m.y + m.h) return m; } }
-function handleAt(m, e) {
+function handleAt(m, e, r = 12) {
   const c = [[m.x, m.y], [m.x + m.w, m.y], [m.x, m.y + m.h], [m.x + m.w, m.y + m.h]];
-  for (let i = 0; i < 4; i++) if (Math.abs(e.clientX - cr.left - (c[i][0] * v.k + v.x)) <= 12 && Math.abs(e.clientY - cr.top - (c[i][1] * v.k + v.y)) <= 12) return i;
+  for (let i = 0; i < 4; i++) if (Math.abs(e.clientX - cr.left - (c[i][0] * v.k + v.x)) <= r && Math.abs(e.clientY - cr.top - (c[i][1] * v.k + v.y)) <= r) return i;
   return -1;
 }
 function dragMove(p) {
@@ -231,7 +250,7 @@ function dragMove(p) {
   if (drag.t === 'm') { m.x = o.x + p[0] - drag.sx; m.y = o.y + p[1] - drag.sy; }
   else { // resize from a corner, keeping the aspect ratio, anchored at the opposite corner
     const ax = (drag.hd & 1) ? o.x : o.x + o.w, ay = (drag.hd & 2) ? o.y : o.y + o.h;
-    const w = Math.max(20 / v.k, Math.abs(p[0] - ax)); m.w = w; m.h = w * o.h / o.w;
+    const w = Math.max(30 / v.k, Math.abs(p[0] - ax)); m.w = w; m.h = w * o.h / o.w;
     m.x = (drag.hd & 1) ? ax : ax - w; m.y = (drag.hd & 2) ? ay : ay - m.h;
   }
   const now = Date.now();
@@ -244,13 +263,14 @@ function endDrag() {
   send({ t: 'iupd', b, id: m.id, d: n });
   if (JSON.stringify(o) !== JSON.stringify(n)) pushU({ b, upd: [[m.id, o, n]] });
 }
+const COARSE = !!(window.matchMedia && matchMedia('(pointer:coarse)').matches);
 function overlay() {
   const m = selImg(); if (!m) return;
   const x = (m.x * v.k + v.x) * dpr, y = (m.y * v.k + v.y) * dpr, w = m.w * v.k * dpr, h = m.h * v.k * dpr;
   g.lineWidth = 2 * dpr; g.strokeStyle = m.l ? '#888' : '#2f6fed'; g.setLineDash(m.l ? [6 * dpr, 4 * dpr] : []); g.strokeRect(x, y, w, h); g.setLineDash([]);
   if (m.l) { g.font = 16 * dpr + 'px sans-serif'; g.fillText('🔒', x + 4 * dpr, y + 18 * dpr); return; }
-  g.fillStyle = '#fff';
-  for (const [cx, cy] of [[x, y], [x + w, y], [x, y + h], [x + w, y + h]]) { g.fillRect(cx - 5 * dpr, cy - 5 * dpr, 10 * dpr, 10 * dpr); g.strokeRect(cx - 5 * dpr, cy - 5 * dpr, 10 * dpr, 10 * dpr); }
+  g.fillStyle = '#fff'; const hh = (COARSE ? 9 : 5) * dpr; // bigger handles on touchscreens
+  for (const [cx, cy] of [[x, y], [x + w, y], [x, y + h], [x + w, y + h]]) { g.fillRect(cx - hh, cy - hh, 2 * hh, 2 * hh); g.strokeRect(cx - hh, cy - hh, 2 * hh, 2 * hh); }
 }
 function updIb() {
   const m = selImg(); $('ib').hidden = !m;
@@ -274,6 +294,7 @@ async function addFile(f) {
     if (b === cur) { sel = m.id; setTool('select'); updIb(); }
   } catch (e) { toast('Could not add that image.'); }
 }
+window.WBAddFile = addFile; // the calculator's camera button puts a picture of the graph on the board
 $('ia').onclick = () => $('fi').click();
 $('fi').onchange = e => { if (e.target.files[0]) addFile(e.target.files[0]); e.target.value = ''; };
 addEventListener('paste', e => { for (const it of e.clipboardData.items) if (it.kind === 'file' && it.type.startsWith('image/')) { addFile(it.getAsFile()); break; } });
@@ -293,7 +314,7 @@ function tabs() {
   const b = $('tabs'); b.innerHTML = '';
   boards.forEach(x => {
     const t = document.createElement('button'); t.textContent = x.name; t.className = x.id === cur ? 'on' : '';
-    t.onclick = () => { cur = x.id; sel = null; updIb(); tabs(); ub(); dirty = 1; };
+    t.onclick = () => { if (cur === x.id) return; cur = x.id; sel = null; updIb(); loadLook(); tabs(); ub(); dirty = 1; };
     t.ondblclick = () => $('rbtn').click();
     b.append(t);
   });
@@ -302,14 +323,14 @@ function tabs() {
 function removeBoard(id) {
   const i = boards.findIndex(b => b.id === id); if (i < 0) return;
   boards = boards.filter(b => b.id !== id); delete strokes[id]; delete images[id]; delete HS[id];
-  if (cur === id) { cur = boards[Math.max(0, i - 1)].id; sel = null; }
+  if (cur === id) { cur = boards[Math.max(0, i - 1)].id; sel = null; loadLook(); }
   tabs(); ub(); updIb(); dirty = 1;
 }
 $('nbtn').onclick = () => { // new boards always appear at the end of the tab list; this button stays put on the left
   if (!ready) return;
   let k = boards.length + 1; while (boards.some(b => b.name === 'Board ' + k)) k++;
-  const bd = { id: 'b' + uid(), name: 'Board ' + k };
-  boards.push(bd); strokes[bd.id] = []; cur = bd.id; sel = null; updIb(); send({ t: 'board', ...bd }); tabs(); ub(); dirty = 1;
+  const bd = { id: 'b' + uid(), name: 'Board ' + k, s: { ...DEF } };
+  boards.push(bd); strokes[bd.id] = []; cur = bd.id; sel = null; updIb(); send({ t: 'board', ...bd }); loadLook(); tabs(); ub(); dirty = 1;
 };
 $('rbtn').onclick = () => {
   const x = boards.find(b => b.id === cur), n = ready && x && prompt('Rename board', x.name);
@@ -330,22 +351,39 @@ function setTool(t) {
 document.querySelectorAll('[data-t]').forEach(b => b.onclick = () => setTool(b.dataset.t));
 $('sz').oninput = e => { if (S[tool]) S[tool] = +e.target.value; };
 $('gb').onclick = () => { $('gp').hidden = !$('gp').hidden; };
-$('gon').onchange = e => { G.on = e.target.checked ? 1 : 0; dirty = 1; saveG(); };
-$('gt').oninput = e => { G.t = +e.target.value; dirty = 1; saveG(); };
-$('gs').oninput = e => { G.sp = +e.target.value; dirty = 1; saveG(); };
-$('gc').oninput = e => { G.c = e.target.value; dirty = 1; saveG(); };
-const lum = h => { const n = parseInt(h.slice(1), 16); return (0.299 * (n >> 16) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255)) / 255; };
-function setBg(c, fromUser) {
-  G.bg = c; $('gbg').value = c; dirty = 1; saveG();
-  if (fromUser) { // keep the default pen visible against the new background
-    const dark = lum(c) < 0.45, p = $('col');
-    if (dark && p.value === '#1a1a1a') p.value = '#ffffff'; else if (!dark && p.value === '#ffffff') p.value = '#1a1a1a';
-  }
+let lookTm = 0;
+function saveLook() { // keep this board's look in the notebook (sent a moment after the last change)
+  const b = boards.find(x => x.id === cur); if (!b) return; b.s = {}; LK.forEach(k => { b.s[k] = G[k]; });
+  clearTimeout(lookTm); lookTm = setTimeout(() => send({ t: 'bset', id: b.id, s: b.s }), 300);
 }
-$('gbg').oninput = e => setBg(e.target.value, 1);
-document.querySelectorAll('#sws button').forEach(b => b.onclick = () => setBg(b.dataset.c, 1));
-// restore saved page/grid settings into the controls
-$('gon').checked = !!G.on; $('gt').value = G.t; $('gs').value = G.sp; $('gc').value = G.c; $('gbg').value = G.bg;
+const lum = h => { const n = parseInt(h.slice(1), 16); return (0.299 * (n >> 16) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255)) / 255; };
+function fitPen() { // keep the default pen visible: white on dark pages, near-black on light ones (a colour you picked yourself is left alone)
+  const p = $('col'), dark = lum(G.bg) < 0.45;
+  if (dark && p.value === '#1a1a1a') p.value = '#ffffff'; else if (!dark && p.value === '#ffffff') p.value = '#1a1a1a';
+}
+function loadLook() { // show the current board's page & grid
+  const b = boards.find(x => x.id === cur), o = b && b.s ? b.s : legacy;
+  LK.forEach(k => { G[k] = k in o ? o[k] : DEF[k]; });
+  $('gon').checked = !!G.on; $('gt').value = G.t; $('gs').value = G.sp; $('gc').value = G.c; $('gbg').value = G.bg;
+  fitPen(); dirty = 1;
+}
+$('gon').onchange = e => { G.on = e.target.checked ? 1 : 0; dirty = 1; saveLook(); };
+$('gt').oninput = e => { G.t = +e.target.value; dirty = 1; saveLook(); };
+$('gs').oninput = e => { G.sp = +e.target.value; dirty = 1; saveLook(); };
+$('gc').oninput = e => { G.c = e.target.value; dirty = 1; saveLook(); };
+function setBg(c) { G.bg = c; $('gbg').value = c; dirty = 1; fitPen(); saveLook(); }
+$('gbg').oninput = e => setBg(e.target.value);
+document.querySelectorAll('#sws button').forEach(b => b.onclick = () => setBg(b.dataset.c));
+// clicking anywhere outside the page & grid panel closes it (and does not draw)
+addEventListener('pointerdown', e => {
+  if ($('gp').hidden || e.target.closest('#gp,#gb')) return;
+  $('gp').hidden = true; if (e.target === cv) { e.stopPropagation(); e.preventDefault(); }
+}, true);
+addEventListener('keydown', e => { if (e.key === 'Escape') $('gp').hidden = true; });
+// Space + drag pans with a mouse
+addEventListener('keydown', e => { if (e.code === 'Space' && !/INPUT|SELECT|TEXTAREA/.test(e.target.tagName) && !(e.target.closest && e.target.closest('#calc'))) { spaceDown = 1; e.preventDefault(); } });
+addEventListener('keyup', e => { if (e.code === 'Space') { if (spaceDown) e.preventDefault(); spaceDown = 0; } }); // (stops a focused toolbar button being 'pressed' by the space bar)
+addEventListener('blur', () => { spaceDown = 0; });
 $('sh').onclick = async () => {
   try { await navigator.clipboard.writeText(link()); $('sh').textContent = '✔ Copied'; }
   catch { prompt('Copy this link to invite others', link()); }
@@ -368,13 +406,5 @@ $('cb').onclick = () => {
 };
 $('hm').onclick = () => { location.href = 'notebooks.html'; };
 $('nbn').value = nb;
-$('nrn').onclick = async () => {
-  const v = prompt('New name for this notebook (letters, numbers, - and _ only).\nThe link changes, so send people the new link.', nb); if (v == null) return;
-  const to = cl(v.trim()); if (!to || to === nb) return;
-  try {
-    const r = await fetch('/api/notebook/' + encodeURIComponent(nb) + '/rename', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ to }) });
-    if (r.status === 409) toast('A notebook called "' + to + '" already exists. Pick another name.'); else if (!r.ok) toast('Could not rename the notebook. Try again.');
-  } catch (e) { toast('Could not rename the notebook. Check your connection.'); }
-};
 $('nbn').onchange = e => { const n = cl(e.target.value); if (n) location.search = '?nb=' + n; };
-setTool('pen'); tabs(); ub(); render(); conn();
+setTool('pen'); loadLook(); tabs(); ub(); render(); conn();
