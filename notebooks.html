@@ -27,6 +27,11 @@ figure{margin:0;cursor:pointer;border:1px solid #dde2ec;border-radius:10px;overf
 figure:hover{border-color:#2f6fed;box-shadow:0 2px 10px #2f6fed33}
 figure canvas{display:block;width:100%;height:auto}
 figcaption{padding:8px 10px;font-size:14px;border-top:1px solid #eef0f5;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.danger{color:#b3261e;border-color:#e6b8b4}.danger:hover{background:#fdecea}
+input.ck{width:20px;height:20px;padding:0;margin:0;flex:none;accent-color:#2f6fed}
+#selbar{display:none;position:sticky;top:0;z-index:2;background:#fff;border:1px solid #c9cfdb;border-radius:10px;padding:8px 12px;margin-bottom:12px;gap:10px;align-items:center;flex-wrap:wrap;box-shadow:0 2px 8px #0002}
+body.sel #selbar{display:flex}
+button:disabled{opacity:.45;cursor:default}
 .note{color:#777;font-size:13px;margin-top:26px}
 .empty{color:#888;padding:20px 0}
 </style></head>
@@ -38,9 +43,12 @@ figcaption{padding:8px 10px;font-size:14px;border-top:1px solid #eef0f5;white-sp
   <span style="color:#999">or</span>
   <input id="nm" placeholder="Notebook name" maxlength="40" autocapitalize="off" autocomplete="off">
   <button id="go">Open</button>
+  <span class="sp"></span>
+  <button id="selbtn">☑ Select</button>
 </div>
+<div id="selbar"><strong id="cnt">0 selected</strong><button id="all">Select all</button><button class="danger" id="delsel" disabled>🗑 Delete selected</button><span class="sp"></span><button id="done">Done</button></div>
 <div id="list"></div>
-<p class="note">This page lists every notebook stored on this server, so anyone who has this page's link can see and open all of them. Keep the link between the people who should have access.</p>
+<p class="note">This page lists every notebook stored on this server, so anyone who has this page's link can see, open, rename and delete all of them. Keep the link between the people who should have access.</p>
 </main>
 <script>
 const $ = i => document.getElementById(i);
@@ -100,30 +108,63 @@ async function fill(d, id) {
     body.innerHTML = ''; body.append(grid);
   } catch (e) { body.innerHTML = '<div class="empty">Could not load this notebook. Check your connection and try again.</div>'; d.dataset.done = ''; }
 }
+let list = [], sel = new Set(), selMode = false;
+const post = (u, o) => fetch(u, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(o) });
 async function rename(id) {
   const v = prompt('New name for the notebook "' + id + '" (letters, numbers, - and _ only).\nIts link changes, so send people the new one.', id); if (v == null) return;
   const to = clean(v.trim()); if (!to || to === id) return;
   try {
-    const r = await fetch('/api/notebook/' + encodeURIComponent(id) + '/rename', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ to }) });
+    const r = await post('/api/notebook/' + encodeURIComponent(id) + '/rename', { to });
     if (r.status === 409) alert('A notebook called "' + to + '" already exists. Pick another name.');
     else if (!r.ok) alert('Could not rename the notebook. Try again.');
   } catch (e) { alert('Could not rename the notebook. Check your connection.'); }
-  render();
+  load();
 }
-async function render() {
-  const box = $('list'); let l;
-  try { const r = await fetch('/api/notebooks', { cache: 'no-store' }); if (!r.ok) throw 0; l = await r.json(); }
-  catch (e) { box.innerHTML = '<div class="empty">Could not load the notebooks. Check your connection and refresh.</div>'; return; }
-  box.innerHTML = '';
-  if (!l.length) { box.innerHTML = '<div class="empty">No notebooks saved yet. Create one, or type a name above.</div>'; return; }
-  l.forEach(x => {
+async function del(ids) {
+  const items = ids.map(id => list.find(x => x.id === id)).filter(Boolean); if (!items.length) return;
+  const boards = items.reduce((a, x) => a + x.boards, 0);
+  const msg = items.length === 1
+    ? 'Delete the notebook "' + items[0].id + '"?\n\nIts ' + boards + (boards === 1 ? ' board' : ' boards') + ' and everything drawn on ' + (boards === 1 ? 'it' : 'them') + ' will be permanently deleted. This cannot be undone.'
+    : 'Delete these ' + items.length + ' notebooks (' + boards + ' boards in total)?\n\n' + items.slice(0, 10).map(x => '• ' + x.id).join('\n') + (items.length > 10 ? '\n…and ' + (items.length - 10) + ' more' : '') + '\n\nEverything in them will be permanently deleted. This cannot be undone.';
+  if (!confirm(msg)) return;
+  try {
+    const r = await post('/api/notebooks/delete', { ids: items.map(x => x.id) });
+    if (!r.ok) alert('Some notebooks could not be deleted. Try again.');
+  } catch (e) { alert('Could not delete. Check your connection.'); }
+  ids.forEach(id => sel.delete(id)); load();
+}
+function setSel(on) { selMode = on; document.body.classList.toggle('sel', on); if (!on) sel.clear(); paint(); }
+function upd() { $('cnt').textContent = sel.size + ' selected'; $('delsel').disabled = !sel.size; $('all').textContent = list.length && sel.size === list.length ? 'Select none' : 'Select all'; }
+async function load() {
+  try { const r = await fetch('/api/notebooks', { cache: 'no-store' }); if (!r.ok) throw 0; list = await r.json(); }
+  catch (e) { $('list').innerHTML = '<div class="empty">Could not load the notebooks. Check your connection and refresh.</div>'; return; }
+  [...sel].forEach(id => { if (!list.some(x => x.id === id)) sel.delete(id); });
+  paint();
+}
+function paint() {
+  const box = $('list'); box.innerHTML = '';
+  if (!list.length) { box.innerHTML = '<div class="empty">No notebooks saved yet. Create one, or type a name above.</div>'; upd(); return; }
+  list.forEach(x => {
     const d = document.createElement('details'), when = new Date(x.t).toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
-    d.innerHTML = '<summary><span>' + esc(x.id) + '</span><span class="meta">' + x.boards + (x.boards === 1 ? ' board' : ' boards') + ' · edited ' + esc(when) + '</span><span class="sp"></span><button class="rn" title="Rename this notebook">✏️ Rename</button><a class="btn" href="./?nb=' + encodeURIComponent(x.id) + '">Open</a></summary><div class="body"></div>';
+    d.innerHTML = (selMode ? '<summary><input type="checkbox" class="ck" aria-label="Select notebook">' : '<summary>') + '<span>' + esc(x.id) + '</span><span class="meta">' + x.boards + (x.boards === 1 ? ' board' : ' boards') + ' · edited ' + esc(when) + '</span><span class="sp"></span>'
+      + (selMode ? '' : '<button class="rn" title="Rename this notebook">✏️ Rename</button><button class="dl danger" title="Delete this notebook">🗑 Delete</button>') + '<a class="btn" href="./?nb=' + encodeURIComponent(x.id) + '">Open</a></summary><div class="body"></div>';
     d.querySelector('a').onclick = e => e.stopPropagation();
-    d.querySelector('.rn').onclick = e => { e.preventDefault(); e.stopPropagation(); rename(x.id); };
+    if (selMode) {
+      const ck = d.querySelector('.ck'), sm = d.querySelector('summary'); ck.checked = sel.has(x.id);
+      ck.onchange = () => { ck.checked ? sel.add(x.id) : sel.delete(x.id); upd(); };
+      sm.addEventListener('click', e => { if (e.target.closest('input,a,button')) return; e.preventDefault(); ck.checked = !ck.checked; ck.onchange(); }); // tap the row to tick it
+    } else {
+      d.querySelector('.rn').onclick = e => { e.preventDefault(); e.stopPropagation(); rename(x.id); };
+      d.querySelector('.dl').onclick = e => { e.preventDefault(); e.stopPropagation(); del([x.id]); };
+    }
     d.addEventListener('toggle', () => { if (d.open && !d.dataset.done) { d.dataset.done = 1; fill(d, x.id); } });
     box.append(d);
   });
+  upd();
 }
-render();
+$('selbtn').onclick = () => setSel(!selMode);
+$('done').onclick = () => setSel(false);
+$('all').onclick = () => { if (sel.size === list.length) sel.clear(); else list.forEach(x => sel.add(x.id)); paint(); };
+$('delsel').onclick = () => del([...sel]);
+load();
 </script></body></html>
