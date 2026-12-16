@@ -323,6 +323,9 @@ $('sh').onclick = async () => {
 $('ft').onclick = () => { fingerDraw = 1 - fingerDraw; $('ft').textContent = fingerDraw ? '☝ Finger: Draw' : '☝ Finger: Pan'; };
 if (!('ontouchstart' in window) && !navigator.maxTouchPoints) $('ft').hidden = true; // only useful on touchscreens
 addEventListener('gesturestart', e => e.preventDefault()); // stop iPad Safari page-zooming
+// no text selection / long-press menus anywhere except in the notebook name box
+addEventListener('selectstart', e => { if (!(e.target.closest && e.target.closest('input'))) e.preventDefault(); });
+addEventListener('contextmenu', e => { if (!(e.target.closest && e.target.closest('input'))) e.preventDefault(); });
 $('nbn').value = nb;
 $('nbn').onchange = e => { const n = cl(e.target.value); if (n) location.search = '?nb=' + n; };
 setTool('pen'); tabs(); ub(); render(); conn();
