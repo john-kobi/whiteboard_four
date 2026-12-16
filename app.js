@@ -2,21 +2,39 @@ const $ = i => document.getElementById(i), uid = () => Math.random().toString(36
 // Notebook id lives in the URL hash: share the link and others join the same notebook.
 // Notebook name comes from ?nb=name (old #name links still work); with neither, a new random notebook is created.
 const cl = s => String(s).replace(/[^\w-]/g, '').slice(0, 40);
-const nb = cl(new URLSearchParams(location.search).get('nb') || location.hash.slice(1)) || uid().slice(0, 6);
+const qs = new URLSearchParams(location.search);
+const nb = cl(qs.get('nb') || location.hash.slice(1));
+let wantBoard = qs.get('b'); // ?b=<board id> opens that board (used by the notebooks page)
+if (!nb) location.replace('notebooks.html'); // no notebook in the link: show the notebooks landing page
 const link = () => location.origin + location.pathname + '?nb=' + nb;
-try { history.replaceState(null, '', '?nb=' + nb); } catch (e) {}
+try { if (nb) history.replaceState(null, '', '?nb=' + nb); } catch (e) {}
+if (nb) try { // remember notebooks opened in this browser, for the notebooks page
+  const L0 = JSON.parse(localStorage.getItem('wb_nbs') || '[]').filter(x => x.id !== nb);
+  localStorage.setItem('wb_nbs', JSON.stringify([{ id: nb, t: Date.now() }, ...L0].slice(0, 100)));
+} catch (e) {}
 
 const cv = $('cv'), g = cv.getContext('2d'), Lc = document.createElement('canvas'), L = Lc.getContext('2d');
 let boards = [{ id: 'b1', name: 'Board 1' }], strokes = { b1: [] }, cur = 'b1', tool = 'pen';
 let images = {}, sel = null, drag = null, fingerDraw = 0;
 const imgCache = new Map();
 let v = { x: 0, y: 0, k: 1 }, dpr = 1, dirty = 1, ws, cs = null, pan = null, zm = null, ready = 0;
-const S = { pen: 4, eraser: 24 }, HS = {}, P = new Map(), G = { on: 1, t: 1, c: '#d0d7e2', sp: 40 };
+const S = { pen: 4, eraser: 24 }, HS = {}, P = new Map(), G = { on: 1, t: 1, c: '#d0d7e2', sp: 40, bg: '#ffffff' };
+try { Object.assign(G, JSON.parse(localStorage.getItem('wb_settings') || '{}')); } catch (e) {}
+const saveG = () => { try { localStorage.setItem('wb_settings', JSON.stringify(G)); } catch (e) {} };
 const hs = () => HS[cur] || (HS[cur] = { u: [], r: [] });
 const cc = () => (tool === 'hand' ? 'grab' : tool === 'select' ? 'default' : 'crosshair');
 
-function rs() { dpr = devicePixelRatio || 1; cv.width = Lc.width = innerWidth * dpr; cv.height = Lc.height = innerHeight * dpr; dirty = 1; }
-addEventListener('resize', rs); rs();
+// The canvas is sized from its real on-screen box (not window.innerWidth/Height, which can be stale on iPad while the browser
+// toolbar is still settling) and re-synced whenever that box changes, so the pen tip and the ink always line up.
+let cr = { left: 0, top: 0, width: innerWidth, height: innerHeight }, cw = innerWidth, ch = innerHeight;
+function rs() {
+  dpr = devicePixelRatio || 1; cr = cv.getBoundingClientRect(); cw = cr.width || innerWidth; ch = cr.height || innerHeight;
+  cv.width = Lc.width = Math.round(cw * dpr); cv.height = Lc.height = Math.round(ch * dpr); dirty = 1;
+}
+addEventListener('resize', rs); addEventListener('orientationchange', () => setTimeout(rs, 300)); addEventListener('pageshow', rs);
+if (window.ResizeObserver) new ResizeObserver(rs).observe(cv);
+if (window.visualViewport) visualViewport.addEventListener('resize', rs);
+rs(); setTimeout(rs, 400); setTimeout(rs, 1500);
 
 // ---------- networking ----------
 function setReady(r) {
@@ -24,6 +42,7 @@ function setReady(r) {
   $('msg').hidden = !!r; $('st').style.color = r ? '#2a2' : '#d33'; $('st').title = r ? 'Live' : 'Offline';
 }
 function conn() {
+  if (!nb) return;
   try { ws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host); }
   catch (e) { $('msg').textContent = 'Not connected: open the server URL (e.g. http://localhost:3000), not the .html file.'; return; }
   ws.onopen = () => ws.send(JSON.stringify({ t: 'join', nb }));
@@ -34,7 +53,8 @@ function conn() {
 const send = o => { if (ready && ws.readyState === 1) ws.send(JSON.stringify(o)); };
 function on(d) {
   const A = d.b && (strokes[d.b] || (strokes[d.b] = []));
-  if (d.t === 'init') { boards = d.boards; strokes = d.strokes; images = d.images || {}; sel = null; updIb(); if (!boards.some(b => b.id === cur)) cur = boards[0].id; tabs(); ub(); setReady(1); }
+  if (d.t === 'init') { boards = d.boards; strokes = d.strokes; images = d.images || {}; sel = null; updIb(); if (wantBoard && boards.some(b => b.id === wantBoard)) cur = wantBoard; wantBoard = null;
+    if (!boards.some(b => b.id === cur)) cur = boards[0].id; tabs(); ub(); setReady(1); }
   else if (d.t === 'board') { if (!boards.some(b => b.id === d.id)) { boards.push({ id: d.id, name: d.name }); strokes[d.id] = []; tabs(); } }
   else if (d.t === 'ren') { const b = boards.find(b => b.id === d.id); if (b) { b.name = d.name; tabs(); } }
   else if (d.t === 'bdel') { if (cur === d.id) toast('This board was deleted by someone else.'); removeBoard(d.id); }
@@ -70,6 +90,7 @@ const pushU = a => { const h = hs(); h.u.push(a); h.r = []; ub(); };
 $('un').onclick = () => { if (!ready) return; const h = hs(), a = h.u.pop(); if (a) { ap(inv(a)); h.r.push(a); } ub(); };
 $('re').onclick = () => { if (!ready) return; const h = hs(), a = h.r.pop(); if (a) { ap(a); h.u.push(a); } ub(); };
 addEventListener('keydown', e => {
+  if (e.target.closest && e.target.closest('#calc')) return; // typing in the calculator
   if ((e.key === 'Delete' || e.key === 'Backspace') && sel && !/INPUT|SELECT/.test(e.target.tagName)) { e.preventDefault(); $('ide').click(); return; }
   if (!(e.ctrlKey || e.metaKey)) return;
   const k = e.key.toLowerCase();
@@ -78,7 +99,7 @@ addEventListener('keydown', e => {
 });
 
 // ---------- drawing ----------
-const pt = e => [(e.clientX - v.x) / v.k, (e.clientY - v.y) / v.k];
+const pt = e => [(e.clientX - cr.left - v.x) / v.k, (e.clientY - cr.top - v.y) / v.k];
 const gm = () => { const [a, b] = [...P.values()]; return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, d: Math.hypot(a.x - b.x, a.y - b.y) || 1 }; };
 function hit(s, q, r) {
   const p = s.p;
@@ -113,9 +134,10 @@ function zoomAt(x, y, f) {
 $('zl').onclick = () => { v = { x: 0, y: 0, k: 1 }; zoomAt(0, 0, 1); };
 
 cv.onpointerdown = e => {
+  cr = cv.getBoundingClientRect(); // fresh position in case the page was nudged
   if (e.pointerType === 'touch' && [...P.values()].some(o => o.t === 'pen')) return; // palm rejection while the pen is down
   if (e.pointerType === 'pen') { for (const [id, o] of [...P]) if (o.t === 'touch') P.delete(id); pan = null; zm = null; }
-  cv.setPointerCapture(e.pointerId); P.set(e.pointerId, { x: e.clientX, y: e.clientY, t: e.pointerType });
+  cv.setPointerCapture(e.pointerId); P.set(e.pointerId, { x: e.clientX - cr.left, y: e.clientY - cr.top, t: e.pointerType });
   if (P.size > 1) { endDraw(); pan = null; zm = gm(); return; }
   if (e.pointerType === 'touch' && !fingerDraw) { pan = 1; return; } // one finger moves the page
   if (tool === 'select' && !e.button) { // select / move / resize images; dragging empty space pans
@@ -137,7 +159,7 @@ cv.onpointerdown = e => {
 };
 cv.onpointermove = e => {
   const o = P.get(e.pointerId); if (!o) return;
-  const dx = e.clientX - o.x, dy = e.clientY - o.y; o.x = e.clientX; o.y = e.clientY;
+  const ex = e.clientX - cr.left, ey = e.clientY - cr.top, dx = ex - o.x, dy = ey - o.y; o.x = ex; o.y = ey;
   if (P.size > 1) { // two fingers: move the page and pinch to zoom
     const n = gm();
     if (zm) { v.x += n.x - zm.x; v.y += n.y - zm.y; zoomAt(n.x, n.y, n.d / zm.d); }
@@ -158,7 +180,7 @@ cv.onpointerup = cv.onpointercancel = e => {
 };
 cv.addEventListener('wheel', e => { // trackpad two-finger swipe up/down (or mouse wheel) = zoom
   e.preventDefault(); v.x -= e.deltaX;
-  zoomAt(e.clientX, e.clientY, Math.exp(-e.deltaY * (e.ctrlKey ? 0.01 : 0.002)));
+  zoomAt(e.clientX - cr.left, e.clientY - cr.top, Math.exp(-e.deltaY * (e.ctrlKey ? 0.01 : 0.002)));
 }, { passive: false });
 
 // ---------- rendering ----------
@@ -181,7 +203,7 @@ function grid() {
 }
 function render() {
   requestAnimationFrame(render); if (!dirty) return; dirty = 0;
-  g.setTransform(1, 0, 0, 1, 0, 0); g.fillStyle = '#fff'; g.fillRect(0, 0, cv.width, cv.height);
+  g.setTransform(1, 0, 0, 1, 0, 0); g.fillStyle = G.bg; g.fillRect(0, 0, cv.width, cv.height);
   if (G.on) grid();
   g.setTransform(dpr * v.k, 0, 0, dpr * v.k, dpr * v.x, dpr * v.y);
   for (const m of images[cur] || []) { const el = getImg(m); if (el.complete && el.naturalWidth) g.drawImage(el, m.x, m.y, m.w, m.h); }
@@ -203,7 +225,7 @@ const selImg = () => (images[cur] || []).find(m => m.id === sel);
 function imgAt(p) { const I = images[cur] || []; for (let i = I.length - 1; i >= 0; i--) { const m = I[i]; if (p[0] >= m.x && p[0] <= m.x + m.w && p[1] >= m.y && p[1] <= m.y + m.h) return m; } }
 function handleAt(m, e) {
   const c = [[m.x, m.y], [m.x + m.w, m.y], [m.x, m.y + m.h], [m.x + m.w, m.y + m.h]];
-  for (let i = 0; i < 4; i++) if (Math.abs(e.clientX - (c[i][0] * v.k + v.x)) <= 12 && Math.abs(e.clientY - (c[i][1] * v.k + v.y)) <= 12) return i;
+  for (let i = 0; i < 4; i++) if (Math.abs(e.clientX - cr.left - (c[i][0] * v.k + v.x)) <= 12 && Math.abs(e.clientY - cr.top - (c[i][1] * v.k + v.y)) <= 12) return i;
   return -1;
 }
 function dragMove(p) {
@@ -248,8 +270,8 @@ async function addFile(f) {
     const r = await fetch('/upload', { method: 'POST', headers: { 'Content-Type': f.type }, body: f });
     if (!r.ok) throw 0;
     const { f: fid } = await r.json(), nw = el.naturalWidth, nh = el.naturalHeight;
-    const w = Math.min(nw, innerWidth * 0.4 / v.k), h = w * nh / nw;
-    const m = { id: uid(), f: fid, name: f.name || 'image', x: (innerWidth / 2 - v.x) / v.k - w / 2, y: (innerHeight / 2 - v.y) / v.k - h / 2, w, h, nw, nh, l: 0 };
+    const w = Math.min(nw, cw * 0.4 / v.k), h = w * nh / nw;
+    const m = { id: uid(), f: fid, name: f.name || 'image', x: (cw / 2 - v.x) / v.k - w / 2, y: (ch / 2 - v.y) / v.k - h / 2, w, h, nw, nh, l: 0 };
     const a = { b, iadd: [m] }; ap(a); pushU(a);
     if (b === cur) { sel = m.id; setTool('select'); updIb(); }
   } catch (e) { toast('Could not add that image.'); }
@@ -310,10 +332,22 @@ function setTool(t) {
 document.querySelectorAll('[data-t]').forEach(b => b.onclick = () => setTool(b.dataset.t));
 $('sz').oninput = e => { if (S[tool]) S[tool] = +e.target.value; };
 $('gb').onclick = () => { $('gp').hidden = !$('gp').hidden; };
-$('gon').onchange = e => { G.on = e.target.checked; dirty = 1; };
-$('gt').oninput = e => { G.t = +e.target.value; dirty = 1; };
-$('gs').oninput = e => { G.sp = +e.target.value; dirty = 1; };
-$('gc').oninput = e => { G.c = e.target.value; dirty = 1; };
+$('gon').onchange = e => { G.on = e.target.checked ? 1 : 0; dirty = 1; saveG(); };
+$('gt').oninput = e => { G.t = +e.target.value; dirty = 1; saveG(); };
+$('gs').oninput = e => { G.sp = +e.target.value; dirty = 1; saveG(); };
+$('gc').oninput = e => { G.c = e.target.value; dirty = 1; saveG(); };
+const lum = h => { const n = parseInt(h.slice(1), 16); return (0.299 * (n >> 16) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255)) / 255; };
+function setBg(c, fromUser) {
+  G.bg = c; $('gbg').value = c; dirty = 1; saveG();
+  if (fromUser) { // keep the default pen visible against the new background
+    const dark = lum(c) < 0.45, p = $('col');
+    if (dark && p.value === '#1a1a1a') p.value = '#ffffff'; else if (!dark && p.value === '#ffffff') p.value = '#1a1a1a';
+  }
+}
+$('gbg').oninput = e => setBg(e.target.value, 1);
+document.querySelectorAll('#sws button').forEach(b => b.onclick = () => setBg(b.dataset.c, 1));
+// restore saved page/grid settings into the controls
+$('gon').checked = !!G.on; $('gt').value = G.t; $('gs').value = G.sp; $('gc').value = G.c; $('gbg').value = G.bg;
 $('sh').onclick = async () => {
   try { await navigator.clipboard.writeText(link()); $('sh').textContent = '✔ Copied'; }
   catch { prompt('Copy this link to invite others', link()); }
@@ -326,6 +360,15 @@ addEventListener('gesturestart', e => e.preventDefault()); // stop iPad Safari p
 // no text selection / long-press menus anywhere except in the notebook name box
 addEventListener('selectstart', e => { if (!(e.target.closest && e.target.closest('input'))) e.preventDefault(); });
 addEventListener('contextmenu', e => { if (!(e.target.closest && e.target.closest('input'))) e.preventDefault(); });
+let calcLoading = 0; // the calculator (calc.js) is only fetched the first time it is opened
+$('cb').onclick = () => {
+  if (window.WBCalc) return WBCalc.toggle();
+  if (calcLoading) return; calcLoading = 1;
+  const s = document.createElement('script'); s.src = 'calc.js';
+  s.onload = () => { calcLoading = 0; WBCalc.toggle(); }; s.onerror = () => { calcLoading = 0; toast('Could not load the calculator.'); };
+  document.head.append(s);
+};
+$('hm').onclick = () => { location.href = 'notebooks.html'; };
 $('nbn').value = nb;
 $('nbn').onchange = e => { const n = cl(e.target.value); if (n) location.search = '?nb=' + n; };
 setTool('pen'); tabs(); ub(); render(); conn();
