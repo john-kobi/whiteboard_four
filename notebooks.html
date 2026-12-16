@@ -55,7 +55,7 @@ const $ = i => document.getElementById(i);
 const clean = s => String(s).replace(/[^\w-]/g, '').slice(0, 40);
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const open = (id, b) => { location.href = './?nb=' + encodeURIComponent(id) + (b ? '&b=' + encodeURIComponent(b) : ''); };
-let bg = '#ffffff'; try { bg = JSON.parse(localStorage.getItem('wb_settings') || '{}').bg || bg; } catch (e) {}
+let legacyBg = '#ffffff'; try { legacyBg = JSON.parse(localStorage.getItem('wb_settings') || '{}').bg || legacyBg; } catch (e) {} // boards saved before each board kept its own page colour
 
 $('new').onclick = () => open(Math.random().toString(36).slice(2, 8));
 $('go').onclick = () => { const n = clean($('nm').value); if (n) open(n); };
@@ -71,7 +71,7 @@ function strokePath(c, s) {
   for (let i = 1; i < p.length - 1; i++) c.quadraticCurveTo(p[i][0], p[i][1], (p[i][0] + p[i + 1][0]) / 2, (p[i][1] + p[i + 1][1]) / 2);
   c.lineTo(p[p.length - 1][0], p[p.length - 1][1]); c.stroke();
 }
-function snapshot(cv, strokes, imgs) {
+function snapshot(cv, strokes, imgs, bg) {
   const W = 480, H = 300, g = cv.getContext('2d'), L = document.createElement('canvas'); cv.width = L.width = W; cv.height = L.height = H;
   let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
   const grow = (x, y, r) => { x0 = Math.min(x0, x - r); y0 = Math.min(y0, y - r); x1 = Math.max(x1, x + r); y1 = Math.max(y1, y + r); };
@@ -103,7 +103,7 @@ async function fill(d, id) {
     n.boards.forEach(b => {
       const f = document.createElement('figure'), c = document.createElement('canvas'), cap = document.createElement('figcaption');
       cap.textContent = b.name; cap.title = b.name; f.append(c, cap); f.onclick = () => open(id, b.id); grid.append(f);
-      snapshot(c, (n.strokes || {})[b.id] || [], (n.images || {})[b.id] || []);
+      snapshot(c, (n.strokes || {})[b.id] || [], (n.images || {})[b.id] || [], b.s ? b.s.bg : legacyBg);
     });
     body.innerHTML = ''; body.append(grid);
   } catch (e) { body.innerHTML = '<div class="empty">Could not load this notebook. Check your connection and try again.</div>'; d.dataset.done = ''; }
