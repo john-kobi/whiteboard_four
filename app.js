@@ -3,15 +3,11 @@ const $ = i => document.getElementById(i), uid = () => Math.random().toString(36
 // Notebook name comes from ?nb=name (old #name links still work); with neither, a new random notebook is created.
 const cl = s => String(s).replace(/[^\w-]/g, '').slice(0, 40);
 const qs = new URLSearchParams(location.search);
-const nb = cl(qs.get('nb') || location.hash.slice(1));
+let nb = cl(qs.get('nb') || location.hash.slice(1));
 let wantBoard = qs.get('b'); // ?b=<board id> opens that board (used by the notebooks page)
 if (!nb) location.replace('notebooks.html'); // no notebook in the link: show the notebooks landing page
 const link = () => location.origin + location.pathname + '?nb=' + nb;
 try { if (nb) history.replaceState(null, '', '?nb=' + nb); } catch (e) {}
-if (nb) try { // remember notebooks opened in this browser, for the notebooks page
-  const L0 = JSON.parse(localStorage.getItem('wb_nbs') || '[]').filter(x => x.id !== nb);
-  localStorage.setItem('wb_nbs', JSON.stringify([{ id: nb, t: Date.now() }, ...L0].slice(0, 100)));
-} catch (e) {}
 
 const cv = $('cv'), g = cv.getContext('2d'), Lc = document.createElement('canvas'), L = Lc.getContext('2d');
 let boards = [{ id: 'b1', name: 'Board 1' }], strokes = { b1: [] }, cur = 'b1', tool = 'pen';
@@ -56,6 +52,7 @@ function on(d) {
   if (d.t === 'init') { boards = d.boards; strokes = d.strokes; images = d.images || {}; sel = null; updIb(); if (wantBoard && boards.some(b => b.id === wantBoard)) cur = wantBoard; wantBoard = null;
     if (!boards.some(b => b.id === cur)) cur = boards[0].id; tabs(); ub(); setReady(1); }
   else if (d.t === 'board') { if (!boards.some(b => b.id === d.id)) { boards.push({ id: d.id, name: d.name }); strokes[d.id] = []; tabs(); } }
+  else if (d.t === 'nbren') { nb = d.to; try { history.replaceState(null, '', '?nb=' + nb); } catch (e) {} $('nbn').value = nb; toast('Notebook renamed to "' + nb + '". Use the new link to share it.'); return; }
   else if (d.t === 'ren') { const b = boards.find(b => b.id === d.id); if (b) { b.name = d.name; tabs(); } }
   else if (d.t === 'bdel') { if (cur === d.id) toast('This board was deleted by someone else.'); removeBoard(d.id); }
   else if (d.t === 'iadd') { const I = images[d.b] || (images[d.b] = []); if (!I.some(x => x.id === d.i.id)) I.push(d.i); }
@@ -370,5 +367,13 @@ $('cb').onclick = () => {
 };
 $('hm').onclick = () => { location.href = 'notebooks.html'; };
 $('nbn').value = nb;
+$('nrn').onclick = async () => {
+  const v = prompt('New name for this notebook (letters, numbers, - and _ only).\nThe link changes, so send people the new link.', nb); if (v == null) return;
+  const to = cl(v.trim()); if (!to || to === nb) return;
+  try {
+    const r = await fetch('/api/notebook/' + encodeURIComponent(nb) + '/rename', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ to }) });
+    if (r.status === 409) toast('A notebook called "' + to + '" already exists. Pick another name.'); else if (!r.ok) toast('Could not rename the notebook. Try again.');
+  } catch (e) { toast('Could not rename the notebook. Check your connection.'); }
+};
 $('nbn').onchange = e => { const n = cl(e.target.value); if (n) location.search = '?nb=' + n; };
 setTool('pen'); tabs(); ub(); render(); conn();
