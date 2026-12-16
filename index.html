@@ -23,7 +23,7 @@ canvas{position:fixed;inset:0;width:100%;height:100%;touch-action:none}
 #tabs button{max-width:160px;overflow:hidden;text-overflow:ellipsis}
 button{font:inherit;border:1px solid #ccc;background:#fff;border-radius:7px;padding:5px 9px;cursor:pointer;white-space:nowrap}
 button:hover:not(:disabled){background:#f0f4ff}
-button.on{background:#2f6fed;color:#fff;border-color:#2f6fed}
+button.on,button.on:hover:not(:disabled){background:#2f6fed;color:#fff;border-color:#2f6fed}
 button:disabled{opacity:.4;cursor:default}
 input[type=color]{width:32px;height:28px;padding:0;border:1px solid #ccc;border-radius:6px;background:#fff}
 input[type=range]{width:90px}
@@ -32,6 +32,7 @@ select{font:inherit;padding:4px;border-radius:6px;border:1px solid #ccc}
 #msg{bottom:10px;right:10px;background:#fff3cd;border-color:#e0c36a;max-width:min(340px,60vw)}
 #ib{bottom:66px;left:10px}
 #tt{bottom:62px;right:10px;background:#fde8e8;border-color:#e0a0a0;max-width:min(340px,60vw)}
+#zs{display:flex;gap:3px}#zs button{padding:5px 7px}
 #st{font-size:16px;color:#d33}#zl{cursor:pointer;color:#555;min-width:42px;text-align:center}
 </style></head>
 <body>
@@ -50,9 +51,8 @@ select{font:inherit;padding:4px;border-radius:6px;border:1px solid #ccc}
   <button id="ft" title="What one finger does on a touchscreen (a pen always draws)">☝ Finger: Pan</button>
   <button id="cb" title="Graphing calculator">🧮 Calc</button>
   <button id="gb" title="Page background and grid">🎨 Page &amp; grid</button>
-  <label>Notebook <input id="nbn" maxlength="40" title="Type the same notebook name on every device to share a board"></label>
-  <button id="sh">🔗 Share</button>
-  <span id="zl" title="Click to reset zoom">100%</span>
+  <span id="zs"><button data-z="0.5">50%</button><button data-z="1" class="on">100%</button><button data-z="2">200%</button></span>
+  <span id="zl" title="Current zoom (click for 100%)">100%</span>
   <span id="st" title="Connection">●</span>
 </div>
 <div id="gp" class="bar" hidden>
@@ -63,7 +63,7 @@ select{font:inherit;padding:4px;border-radius:6px;border:1px solid #ccc}
   <label>Show grid <input type="checkbox" id="gon" checked></label>
   <label>Thickness <input type="range" id="gt" min="0.5" max="5" step="0.5" value="1"></label>
   <label>Spacing <input type="range" id="gs" min="10" max="200" step="5" value="40"></label>
-  <label>Colour <input type="color" id="gc" value="#d0d7e2"></label>
+  <label>Colour <input type="color" id="gc" value="#3b3b3b"></label>
 </div>
 <div id="ib" class="bar" hidden><button id="ilk">🔒 Lock</button><button id="idl">⬇ Download original</button><button id="ide">🗑 Delete</button></div>
 <div id="tt" class="bar" hidden></div>
