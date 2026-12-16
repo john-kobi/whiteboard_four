@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Notebooks</title>
+<style>
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+body{margin:0;font:15px system-ui,sans-serif;color:#222;background:#f4f6fb}
+main{max-width:1000px;margin:0 auto;padding:24px 16px 60px}
+h1{margin:0 0 4px;font-size:26px}
+.sub{color:#666;margin:0 0 20px}
+.top{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:22px}
+button,.btn{font:inherit;border:1px solid #c9cfdb;background:#fff;border-radius:8px;padding:8px 14px;cursor:pointer;color:#222;text-decoration:none;display:inline-block}
+button:hover,.btn:hover{background:#eef3ff}
+.pri{background:#2f6fed;border-color:#2f6fed;color:#fff}.pri:hover{background:#2560d6}
+input{font:inherit;padding:8px 10px;border:1px solid #c9cfdb;border-radius:8px;width:190px}
+details{background:#fff;border:1px solid #dde2ec;border-radius:12px;margin-bottom:12px;overflow:hidden}
+summary{display:flex;align-items:center;gap:10px;padding:14px 16px;cursor:pointer;list-style:none;font-weight:600}
+summary::-webkit-details-marker{display:none}
+summary::before{content:"▸";color:#888;transition:transform .15s;width:14px}
+details[open]>summary::before{transform:rotate(90deg)}
+.meta{color:#888;font-weight:400;font-size:13px}
+.sp{flex:1}
+summary .btn,summary button{padding:5px 10px;font-weight:400;font-size:13px}
+.body{padding:4px 16px 16px;border-top:1px solid #eef0f5}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:14px;margin-top:12px}
+figure{margin:0;cursor:pointer;border:1px solid #dde2ec;border-radius:10px;overflow:hidden;background:#fff}
+figure:hover{border-color:#2f6fed;box-shadow:0 2px 10px #2f6fed33}
+figure canvas{display:block;width:100%;height:auto}
+figcaption{padding:8px 10px;font-size:14px;border-top:1px solid #eef0f5;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.note{color:#777;font-size:13px;margin-top:26px}
+.empty{color:#888;padding:20px 0}
+</style></head>
+<body><main>
+<h1>📚 Notebooks</h1>
+<p class="sub">Open a notebook to jump into its boards, or tap a notebook's arrow to see a snapshot of each board.</p>
+<div class="top">
+  <button class="pri" id="new">＋ New notebook</button>
+  <span style="color:#999">or</span>
+  <input id="nm" placeholder="Notebook name" maxlength="40" autocapitalize="off" autocomplete="off">
+  <button id="go">Open</button>
+</div>
+<div id="list"></div>
+<p class="note">This list shows notebooks you have opened in this browser. Anyone with a notebook's name or link can open it, so a notebook is only as private as its name. Removing one here only removes it from your list, and the notebook itself stays on the server.</p>
+</main>
+<script>
+const $ = i => document.getElementById(i);
+const clean = s => String(s).replace(/[^\w-]/g, '').slice(0, 40);
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const open = (id, b) => { location.href = './?nb=' + encodeURIComponent(id) + (b ? '&b=' + encodeURIComponent(b) : ''); };
+let bg = '#ffffff'; try { bg = JSON.parse(localStorage.getItem('wb_settings') || '{}').bg || bg; } catch (e) {}
+const getList = () => { try { return JSON.parse(localStorage.getItem('wb_nbs') || '[]'); } catch (e) { return []; } };
+const setList = l => { try { localStorage.setItem('wb_nbs', JSON.stringify(l)); } catch (e) {} };
+
+$('new').onclick = () => open(Math.random().toString(36).slice(2, 8));
+$('go').onclick = () => { const n = clean($('nm').value); if (n) open(n); };
+$('nm').onkeydown = e => { if (e.key === 'Enter') $('go').click(); };
+
+// ---------- snapshot rendering (same stroke style as the board) ----------
+function strokePath(c, s) {
+  c.globalCompositeOperation = s.e ? 'destination-out' : 'source-over';
+  c.strokeStyle = c.fillStyle = s.c; c.lineWidth = s.w; c.lineCap = c.lineJoin = 'round';
+  const p = s.p; c.beginPath();
+  if (p.length === 1) { c.arc(p[0][0], p[0][1], s.w / 2, 0, 7); c.fill(); return; }
+  c.moveTo(p[0][0], p[0][1]);
+  for (let i = 1; i < p.length - 1; i++) c.quadraticCurveTo(p[i][0], p[i][1], (p[i][0] + p[i + 1][0]) / 2, (p[i][1] + p[i + 1][1]) / 2);
+  c.lineTo(p[p.length - 1][0], p[p.length - 1][1]); c.stroke();
+}
+function snapshot(cv, strokes, imgs) {
+  const W = 480, H = 300, g = cv.getContext('2d'), L = document.createElement('canvas'); cv.width = L.width = W; cv.height = L.height = H;
+  let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
+  const grow = (x, y, r) => { x0 = Math.min(x0, x - r); y0 = Math.min(y0, y - r); x1 = Math.max(x1, x + r); y1 = Math.max(y1, y + r); };
+  strokes.filter(s => !s.e).forEach(s => s.p.forEach(q => grow(q[0], q[1], s.w / 2)));
+  imgs.forEach(m => { grow(m.x, m.y, 0); grow(m.x + m.w, m.y + m.h, 0); });
+  const lc = L.getContext('2d'), draw = () => {
+    g.setTransform(1, 0, 0, 1, 0, 0); g.globalCompositeOperation = 'source-over'; g.fillStyle = bg; g.fillRect(0, 0, W, H);
+    if (x0 > x1) { g.fillStyle = '#999'; g.font = '16px system-ui'; g.textAlign = 'center'; g.fillText('Empty board', W / 2, H / 2); return; }
+    const pad = 16, k = Math.min(3, (W - 2 * pad) / Math.max(1, x1 - x0), (H - 2 * pad) / Math.max(1, y1 - y0));
+    const tx = (W - (x1 - x0) * k) / 2 - x0 * k, ty = (H - (y1 - y0) * k) / 2 - y0 * k;
+    g.setTransform(k, 0, 0, k, tx, ty);
+    imgs.forEach(m => { const el = m.el; if (el && el.complete && el.naturalWidth) g.drawImage(el, m.x, m.y, m.w, m.h); });
+    lc.setTransform(1, 0, 0, 1, 0, 0); lc.clearRect(0, 0, W, H); lc.setTransform(k, 0, 0, k, tx, ty);
+    strokes.forEach(s => strokePath(lc, s));
+    g.setTransform(1, 0, 0, 1, 0, 0); g.drawImage(L, 0, 0);
+  };
+  imgs.forEach(m => { m.el = new Image(); m.el.onload = draw; m.el.src = '/img/' + m.f; });
+  draw();
+}
+
+// ---------- notebook list ----------
+async function fill(d, id) {
+  const body = d.querySelector('.body'); body.innerHTML = '<div class="empty">Loading…</div>';
+  try {
+    const r = await fetch('/api/notebook/' + encodeURIComponent(id));
+    if (r.status === 404) { body.innerHTML = '<div class="empty">Nothing has been saved in this notebook yet. Open it and draw something.</div>'; return; }
+    if (!r.ok) throw 0;
+    const n = await r.json(), grid = document.createElement('div'); grid.className = 'grid';
+    d.querySelector('.meta').textContent = n.boards.length + (n.boards.length === 1 ? ' board' : ' boards');
+    n.boards.forEach(b => {
+      const f = document.createElement('figure'), c = document.createElement('canvas'), cap = document.createElement('figcaption');
+      cap.textContent = b.name; cap.title = b.name; f.append(c, cap); f.onclick = () => open(id, b.id); grid.append(f);
+      snapshot(c, (n.strokes || {})[b.id] || [], (n.images || {})[b.id] || []);
+    });
+    body.innerHTML = ''; body.append(grid);
+  } catch (e) { body.innerHTML = '<div class="empty">Could not load this notebook. Check your connection and try again.</div>'; d.dataset.done = ''; }
+}
+function render() {
+  const l = getList(), box = $('list'); box.innerHTML = '';
+  if (!l.length) { box.innerHTML = '<div class="empty">No notebooks yet in this browser. Create one, or type the name of an existing notebook above.</div>'; return; }
+  l.forEach(x => {
+    const d = document.createElement('details'), when = new Date(x.t).toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
+    d.innerHTML = '<summary><span>' + esc(x.id) + '</span><span class="meta">opened ' + esc(when) + '</span><span class="sp"></span><a class="btn" href="./?nb=' + encodeURIComponent(x.id) + '">Open</a><button class="rm" title="Remove from this list">✕</button></summary><div class="body"></div>';
+    d.querySelector('a').onclick = e => e.stopPropagation();
+    d.querySelector('.rm').onclick = e => { e.preventDefault(); e.stopPropagation(); setList(getList().filter(y => y.id !== x.id)); render(); };
+    d.addEventListener('toggle', () => { if (d.open && !d.dataset.done) { d.dataset.done = 1; fill(d, x.id); } });
+    box.append(d);
+  });
+}
+render();
+</script></body></html>
