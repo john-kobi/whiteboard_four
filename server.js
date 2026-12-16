@@ -46,6 +46,29 @@ function persist(id) {
   if (pool) return pool.query('INSERT INTO notebooks(id,data) VALUES($1,$2::jsonb) ON CONFLICT (id) DO UPDATE SET data=EXCLUDED.data, updated=now()', [id, s]);
   return fs.promises.writeFile(nbFile(id), s);
 }
+async function removeNb(id) {
+  if (pool) { await dbReady; await pool.query('DELETE FROM notebooks WHERE id=$1', [id]); }
+  else await fs.promises.unlink(nbFile(id));
+}
+async function listNbs() { // every saved notebook: name, number of boards, last change
+  const rows = [];
+  if (pool) {
+    await dbReady;
+    const r = await pool.query("SELECT id, jsonb_array_length(data->'boards') AS boards, updated FROM notebooks ORDER BY updated DESC LIMIT 500");
+    r.rows.forEach(x => rows.push({ id: x.id, boards: x.boards, t: +new Date(x.updated) }));
+  } else {
+    for (const fn of await fs.promises.readdir(DIR).catch(() => [])) {
+      if (!fn.endsWith('.json')) continue;
+      try { const p = path.join(DIR, fn), st = await fs.promises.stat(p), n = JSON.parse(await fs.promises.readFile(p)); rows.push({ id: fn.slice(0, -5), boards: n.boards.length, t: +st.mtime }); } catch (e) {}
+    }
+  }
+  for (const id in nbs) { // notebooks with changes not yet written out
+    const x = rows.find(y => y.id === id);
+    if (x) { x.boards = nbs[id].boards.length; if (pending.has(id)) x.t = Date.now(); }
+    else if (pending.has(id)) rows.push({ id, boards: nbs[id].boards.length, t: Date.now() });
+  }
+  return rows.sort((a, b) => b.t - a.t);
+}
 async function putFile(fid, buf) {
   if (pool) { await dbReady; await pool.query('INSERT INTO uploads(id,data) VALUES($1,$2)', [fid, buf]); }
   else await fs.promises.writeFile(path.join(UP, fid), buf);
@@ -57,6 +80,24 @@ async function getFile(fid) {
 
 const srv = http.createServer((q, r) => {
   let f = q.url.split('?')[0];
+  if (q.method === 'GET' && f === '/api/notebooks') { // the notebooks page: everything stored here (anyone with the link sees the list)
+    listNbs().then(l => r.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }).end(JSON.stringify(l)), e => { console.error(e.message); r.writeHead(500).end('Error'); });
+    return;
+  }
+  const rm = q.method === 'POST' && f.match(/^\/api\/notebook\/([\w-]{1,40})\/rename$/);
+  if (rm) {
+    let body = '', big = 0;
+    q.on('data', c => { body += c; if (body.length > 2000) { big = 1; q.destroy(); } });
+    q.on('end', () => {
+      if (big) return;
+      let to = ''; try { to = String(JSON.parse(body).to || '').trim(); } catch (e) {}
+      const J = (c, o) => r.writeHead(c, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }).end(JSON.stringify(o));
+      if (!/^[\w-]{1,40}$/.test(to)) return J(400, { err: 'bad' });
+      renameNb(rm[1], to).then(res => res === 'ok' || res === 'same' ? J(200, { ok: 1, id: to }) : res === 'exists' ? J(409, { err: 'exists' }) : J(404, { err: 'gone' }),
+        e => { console.error('rename failed:', e.message); J(500, { err: 'fail' }); });
+    });
+    return;
+  }
   if (q.method === 'GET' && f.startsWith('/api/notebook/')) { // like the websocket, knowing a notebook's name is what grants access
     let id = ''; try { id = decodeURIComponent(f.slice(14)); } catch (e) {}
     if (!/^[\w-]{1,40}$/.test(id)) return r.writeHead(404).end('Not found');
@@ -108,9 +149,27 @@ function save(id) { // saves ~1s after the last change, and at least every 5s du
   }, Math.min(1000, Math.max(0, dirtyAt[id] + 5000 - now)));
 }
 
+// Rename = move the notebook to a new name. People who have it open are told the new name and carry on without reconnecting.
+async function renameNb(from, to) {
+  if (from === to) return 'same';
+  if (nbs[to] || await readNb(to)) return 'exists';
+  if (!nbs[from]) { if (!(await readNb(from))) return 'gone'; await load(from); }
+  if (nbs[to]) return 'exists'; if (!nbs[from]) return 'gone';
+  clearTimeout(timers[from]); delete timers[from]; delete dirtyAt[from]; pending.delete(from);
+  nbs[to] = nbs[from]; delete nbs[from];
+  if (rooms[from]) {
+    rooms[to] = rooms[from]; delete rooms[from]; const m = JSON.stringify({ t: 'nbren', to });
+    for (const c of rooms[to]) { c.setId(to); if (c.readyState === 1) c.send(m); }
+  }
+  try { await persist(to); } catch (e) { pending.add(to); throw e; }
+  await removeNb(from).catch(e => console.error('could not remove old notebook', from + ':', e.message));
+  return 'ok';
+}
+
 const wss = new WebSocketServer({ server: srv, maxPayload: 2 * 1024 * 1024 });
 wss.on('connection', ws => {
   let id, n;
+  ws.setId = v => { id = v; };
   ws.on('message', m => { try {
     let d; try { d = JSON.parse(m); } catch { return; }
     if (d.t === 'join') {
