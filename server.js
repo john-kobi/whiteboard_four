@@ -4,7 +4,7 @@ const PORT = process.env.PORT || 3000;
 const DIR = path.join(process.env.DATA_DIR || __dirname, 'data');
 // Works with files in a public/ folder OR all in the same folder as server.js (only these two files are ever served)
 const PUB = fs.existsSync(path.join(__dirname, 'public')) ? path.join(__dirname, 'public') : __dirname;
-const ALLOW = new Set(['/index.html', '/app.js']);
+const ALLOW = new Set(['/index.html', '/app.js', '/calc.js', '/notebooks.html']);
 const UP = path.join(DIR, 'uploads'), MAXIMG = 15 * 1024 * 1024;
 const IDF = /^[a-f0-9]{16}\.(png|jpg|gif|webp)$/;
 const IMT = { png: 'image/png', jpg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp' };
@@ -32,13 +32,15 @@ if (process.env.DATABASE_URL) {
 
 const nbFile = id => path.join(DIR, id + '.json');
 const blank = () => ({ boards: [{ id: 'b1', name: 'Board 1' }], strokes: { b1: [] }, images: {} });
-async function loadNb(id) {
+async function readNb(id) { // null when the notebook has never been saved
   let n = null;
   if (pool) { await dbReady; const r = await pool.query('SELECT data FROM notebooks WHERE id=$1', [id]); n = r.rows[0] && r.rows[0].data; } // errors propagate: never start blank over real data
   else { try { n = JSON.parse(await fs.promises.readFile(nbFile(id))); } catch (e) {} }
-  n = n || blank(); n.images = n.images || {};
+  if (n) n.images = n.images || {};
   return n;
 }
+async function loadNb(id) { return (await readNb(id)) || blank(); }
+const peek = async id => nbs[id] || readNb(id); // read-only look, used by the landing page; never creates or caches anything
 function persist(id) {
   const s = JSON.stringify(nbs[id]);
   if (pool) return pool.query('INSERT INTO notebooks(id,data) VALUES($1,$2::jsonb) ON CONFLICT (id) DO UPDATE SET data=EXCLUDED.data, updated=now()', [id, s]);
@@ -55,6 +57,13 @@ async function getFile(fid) {
 
 const srv = http.createServer((q, r) => {
   let f = q.url.split('?')[0];
+  if (q.method === 'GET' && f.startsWith('/api/notebook/')) { // like the websocket, knowing a notebook's name is what grants access
+    let id = ''; try { id = decodeURIComponent(f.slice(14)); } catch (e) {}
+    if (!/^[\w-]{1,40}$/.test(id)) return r.writeHead(404).end('Not found');
+    peek(id).then(n => n ? r.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }).end(JSON.stringify({ boards: n.boards, strokes: n.strokes, images: n.images }))
+      : r.writeHead(404, { 'Cache-Control': 'no-store' }).end('Not found'), () => r.writeHead(500).end('Error'));
+    return;
+  }
   if (q.method === 'POST' && f === '/upload') {
     const parts = []; let size = 0, big = 0;
     q.on('data', c => { size += c.length; if (size > MAXIMG) { big = 1; q.destroy(); } else parts.push(c); });
