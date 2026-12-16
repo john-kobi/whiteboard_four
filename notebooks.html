@@ -40,7 +40,7 @@ figcaption{padding:8px 10px;font-size:14px;border-top:1px solid #eef0f5;white-sp
   <button id="go">Open</button>
 </div>
 <div id="list"></div>
-<p class="note">This list shows notebooks you have opened in this browser. Anyone with a notebook's name or link can open it, so a notebook is only as private as its name. Removing one here only removes it from your list, and the notebook itself stays on the server.</p>
+<p class="note">This page lists every notebook stored on this server, so anyone who has this page's link can see and open all of them. Keep the link between the people who should have access.</p>
 </main>
 <script>
 const $ = i => document.getElementById(i);
@@ -48,8 +48,6 @@ const clean = s => String(s).replace(/[^\w-]/g, '').slice(0, 40);
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const open = (id, b) => { location.href = './?nb=' + encodeURIComponent(id) + (b ? '&b=' + encodeURIComponent(b) : ''); };
 let bg = '#ffffff'; try { bg = JSON.parse(localStorage.getItem('wb_settings') || '{}').bg || bg; } catch (e) {}
-const getList = () => { try { return JSON.parse(localStorage.getItem('wb_nbs') || '[]'); } catch (e) { return []; } };
-const setList = l => { try { localStorage.setItem('wb_nbs', JSON.stringify(l)); } catch (e) {} };
 
 $('new').onclick = () => open(Math.random().toString(36).slice(2, 8));
 $('go').onclick = () => { const n = clean($('nm').value); if (n) open(n); };
@@ -94,7 +92,6 @@ async function fill(d, id) {
     if (r.status === 404) { body.innerHTML = '<div class="empty">Nothing has been saved in this notebook yet. Open it and draw something.</div>'; return; }
     if (!r.ok) throw 0;
     const n = await r.json(), grid = document.createElement('div'); grid.className = 'grid';
-    d.querySelector('.meta').textContent = n.boards.length + (n.boards.length === 1 ? ' board' : ' boards');
     n.boards.forEach(b => {
       const f = document.createElement('figure'), c = document.createElement('canvas'), cap = document.createElement('figcaption');
       cap.textContent = b.name; cap.title = b.name; f.append(c, cap); f.onclick = () => open(id, b.id); grid.append(f);
@@ -103,14 +100,27 @@ async function fill(d, id) {
     body.innerHTML = ''; body.append(grid);
   } catch (e) { body.innerHTML = '<div class="empty">Could not load this notebook. Check your connection and try again.</div>'; d.dataset.done = ''; }
 }
-function render() {
-  const l = getList(), box = $('list'); box.innerHTML = '';
-  if (!l.length) { box.innerHTML = '<div class="empty">No notebooks yet in this browser. Create one, or type the name of an existing notebook above.</div>'; return; }
+async function rename(id) {
+  const v = prompt('New name for the notebook "' + id + '" (letters, numbers, - and _ only).\nIts link changes, so send people the new one.', id); if (v == null) return;
+  const to = clean(v.trim()); if (!to || to === id) return;
+  try {
+    const r = await fetch('/api/notebook/' + encodeURIComponent(id) + '/rename', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ to }) });
+    if (r.status === 409) alert('A notebook called "' + to + '" already exists. Pick another name.');
+    else if (!r.ok) alert('Could not rename the notebook. Try again.');
+  } catch (e) { alert('Could not rename the notebook. Check your connection.'); }
+  render();
+}
+async function render() {
+  const box = $('list'); let l;
+  try { const r = await fetch('/api/notebooks', { cache: 'no-store' }); if (!r.ok) throw 0; l = await r.json(); }
+  catch (e) { box.innerHTML = '<div class="empty">Could not load the notebooks. Check your connection and refresh.</div>'; return; }
+  box.innerHTML = '';
+  if (!l.length) { box.innerHTML = '<div class="empty">No notebooks saved yet. Create one, or type a name above.</div>'; return; }
   l.forEach(x => {
     const d = document.createElement('details'), when = new Date(x.t).toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
-    d.innerHTML = '<summary><span>' + esc(x.id) + '</span><span class="meta">opened ' + esc(when) + '</span><span class="sp"></span><a class="btn" href="./?nb=' + encodeURIComponent(x.id) + '">Open</a><button class="rm" title="Remove from this list">✕</button></summary><div class="body"></div>';
+    d.innerHTML = '<summary><span>' + esc(x.id) + '</span><span class="meta">' + x.boards + (x.boards === 1 ? ' board' : ' boards') + ' · edited ' + esc(when) + '</span><span class="sp"></span><button class="rn" title="Rename this notebook">✏️ Rename</button><a class="btn" href="./?nb=' + encodeURIComponent(x.id) + '">Open</a></summary><div class="body"></div>';
     d.querySelector('a').onclick = e => e.stopPropagation();
-    d.querySelector('.rm').onclick = e => { e.preventDefault(); e.stopPropagation(); setList(getList().filter(y => y.id !== x.id)); render(); };
+    d.querySelector('.rn').onclick = e => { e.preventDefault(); e.stopPropagation(); rename(x.id); };
     d.addEventListener('toggle', () => { if (d.open && !d.dataset.done) { d.dataset.done = 1; fill(d, x.id); } });
     box.append(d);
   });
