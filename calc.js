@@ -52,6 +52,9 @@
   .cg{flex:1;position:relative;min-width:0;background:#fff}
   .cg canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none;cursor:grab}
   .zb{position:absolute;right:8px;top:8px;display:flex;flex-direction:column;gap:4px}
+  .calc .ch .ic{color:#fff}.calc .ch button{display:inline-flex;align-items:center}.calc .ch>span:first-child{display:inline-flex;align-items:center;gap:6px}
+  .calc .zb button,.calc .cf button,.calc .rx,.calc .kk button,.calc .kt .tab{display:inline-flex;align-items:center;justify-content:center;gap:2px}
+  .calc .kk button.go .ic{color:#fff}.calc .zb .ic svg{width:20px;height:20px}
   .calc .zb button{width:34px;height:34px;padding:0;font-size:18px;box-shadow:0 1px 4px #0003}
   .kp{flex:none;background:#ececec;border-top:1px solid #aaa;padding:4px 8px 8px}
   .kt{display:flex;gap:2px;align-items:center;margin-bottom:6px}
@@ -401,7 +404,7 @@
       r.res = mk('div', 'res'); r.ad = mk('div', 'ad');
       r.sl = mk('div', 'sl'); r.smn = mk('input', 'sn'); r.smx = mk('input', 'sn'); r.rng = mk('input'); r.rng.type = 'range'; r.sl.append(r.smn, r.rng, r.smx);
       r.smn.title = 'Slider minimum'; r.smx.title = 'Slider maximum';
-      const x = mk('button', 'rx', '✕'); x.title = 'Delete this line';
+      const x = mk('button', 'rx', WBI.h('close')); x.title = 'Delete this line';
       rb.append(r.mqw, r.sl, r.ad, r.res); r.el.append(r.bd, rb, x);
       const i = at == null ? rows.length : at; rows.splice(i, 0, r); rowsEl.insertBefore(r.el, rowsEl.children[i] || null);
       r.mf = MQ.MathField(r.mqw, Object.assign({}, MQCFG, { handlers: {
@@ -603,18 +606,18 @@
       kp.innerHTML = '';
       const bar = mk('div', 'kt');
       for (const id of ['main', 'abc', 'func']) { const b = mk('button', 'tab' + (tab === id ? ' on' : ''), id); b.onclick = () => { tab = id; kpRender(); }; bar.append(b); }
-      if (!SCI) { const hide = mk('button', 'tab', '⌄'); hide.style.marginLeft = 'auto'; hide.title = 'Hide keypad'; hide.onclick = () => setKp(0); bar.append(hide); }
+      if (!SCI) { const hide = mk('button', 'tab', WBI.h('chevdown')); hide.style.marginLeft = 'auto'; hide.title = 'Hide keypad'; hide.onclick = () => setKp(0); bar.append(hide); }
       const g = mk('div', 'kg');
       g.append(tab === 'main' ? grid(MAINL, 3, '3') : grid(tab === 'abc' ? ABC : FUNC, 6, '3'), grid(MID, 4, '4'));
       const R = mk('div', 'kk'); R.style.gridTemplateColumns = 'repeat(2,1fr)'; R.style.flex = '2.4';
       R.append(key('n!', T('!'), '', 'factorial'), key('<span style="font-size:13px">a<br>b</span>', C('\\frac'), '', 'fraction'),
-        key('←', mf => mf.keystroke('Left'), 'n'), key('→', mf => mf.keystroke('Right'), 'n'), mk('span'), key('⌫', mf => mf.keystroke('Backspace'), 'n'),
-        key('↵', () => { const r = rows.find(q => q.mf === lastField); if (r) commit(r); }, 'go'));
+        key(WBI.h('left'), mf => mf.keystroke('Left'), 'n'), key(WBI.h('right'), mf => mf.keystroke('Right'), 'n'), mk('span'), key(WBI.h('backspace'), mf => mf.keystroke('Backspace'), 'n'),
+        key(WBI.h('enter'), () => { const r = rows.find(q => q.mf === lastField); if (r) commit(r); }, 'go'));
       g.append(R); kp.append(bar, g);
     }
     function setKp(on) {
       kpOpen = on; kp.hidden = !on; rows.forEach(r => { const ta = r.mqw.querySelector('textarea'); if (ta) ta.setAttribute('inputmode', on ? 'none' : 'text'); }); if (on) kpRender();
-      if (kbBtn) kbBtn.innerHTML = on ? '⌨ ▼' : '⌨ ▲'; requestAnimationFrame(draw);
+      if (kbBtn) kbBtn.innerHTML = WBI.h('keyboard') + WBI.h(on ? 'chevdown' : 'chevup'); requestAnimationFrame(draw);
     }
 
 
@@ -634,7 +637,7 @@
       const w = SCI ? Math.min(360, innerWidth - 20) : Math.min(780, innerWidth - 20), h = SCI ? Math.min(640, Math.max(420, innerHeight - 120)) : Math.min(500, Math.max(300, innerHeight - 130));
       Object.assign(win.style, { width: w + 'px', height: h + 'px', left: (SCI ? Math.max(10, innerWidth - w - 14) : 10) + 'px', top: '110px' });
       win.addEventListener('pointerdown', () => { win.style.zIndex = ++zTop; }, true);
-      const head = mk('div', 'ch', '<span>' + (SCI ? '🧮 Scientific calculator' : '📈 Graphing calculator') + '</span><span class="sp"></span>'); const close = mk('button', '', '✕'); close.title = 'Hide calculator'; close.onclick = () => toggle(false); head.append(close);
+      const head = mk('div', 'ch', '<span>' + (SCI ? WBI.h('scientific') + ' Scientific calculator' : WBI.h('graph') + ' Graphing calculator') + '</span><span class="sp"></span>'); const close = mk('button', '', WBI.h('close')); close.title = 'Hide calculator'; close.onclick = () => toggle(false); head.append(close);
       const body = mk('div', 'cb'), left = mk('div', 'cl'), tb = mk('div', 'ct');
       const add = mk('button', '', '＋'); add.title = 'Add a line'; add.onclick = () => addRow('', null, 1);
       const seg = mk('div', 'seg'), rad = mk('button', 'on', 'RAD'), dg = mk('button', '', 'DEG');
@@ -644,9 +647,9 @@
       kp = mk('div', 'kp'); kp.hidden = !kpOpen;
       if (SCI) body.append(left);
       else {
-        const foot = mk('div', 'cf'); kbBtn = mk('button', '', '⌨ ▲'); kbBtn.title = 'Show or hide the keypad'; kbBtn.onclick = () => setKp(kpOpen ? 0 : 1); foot.append(kbBtn); left.append(foot);
+        const foot = mk('div', 'cf'); kbBtn = mk('button', '', WBI.h('keyboard') + WBI.h('chevup')); kbBtn.title = 'Show or hide the keypad'; kbBtn.onclick = () => setKp(kpOpen ? 0 : 1); foot.append(kbBtn); left.append(foot);
         const gwrap = mk('div', 'cg'); cvs = mk('canvas'); ctx = cvs.getContext('2d');
-        const zb = mk('div', 'zb'), zi = mk('button', '', '+'), zo = mk('button', '', '−'), zh = mk('button', '', '⌂'), zc = mk('button', '', '📷');
+        const zb = mk('div', 'zb'), zi = mk('button', '', WBI.h('plus')), zo = mk('button', '', WBI.h('minus')), zh = mk('button', '', WBI.h('reset')), zc = mk('button', '', WBI.h('camera'));
         zc.title = 'Put a picture of this graph (with its equations) on the board'; zc.style.fontSize = '15px'; zc.onclick = () => snapshot();
         zi.onclick = () => zoom(1.4); zo.onclick = () => zoom(1 / 1.4); zh.onclick = () => { view = null; draw(); }; zi.title = 'Zoom in'; zo.title = 'Zoom out'; zh.title = 'Reset view'; zb.append(zi, zo, zh, zc);
         gwrap.append(cvs, zb); body.append(left, gwrap);
