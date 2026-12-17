@@ -26,14 +26,23 @@ const cc = () => (tool === 'hand' ? 'grab' : tool === 'select' ? 'default' : 'cr
 // The canvas is sized from its real on-screen box (not window.innerWidth/Height, which can be stale on iPad while the browser
 // toolbar is still settling) and re-synced whenever that box changes, so the pen tip and the ink always line up.
 let cr = { left: 0, top: 0, width: innerWidth, height: innerHeight }, cw = innerWidth, ch = innerHeight;
+// On an iPad the page can be laid out taller than the part you can see (browser toolbars), which hid the bottom bars until a resize.
+// --vb lifts the bottom bars by that difference so they always sit at the bottom of what is visible.
+function vbar() {
+  const vv = window.visualViewport; if (!vv) return;
+  const lh = Math.max(document.documentElement.clientHeight, innerHeight, cv.getBoundingClientRect().height), vb = Math.max(0, Math.round(lh - (vv.offsetTop + vv.height)));
+  document.documentElement.style.setProperty('--vb', vb + 'px');
+}
 function rs() {
   dpr = devicePixelRatio || 1; cr = cv.getBoundingClientRect(); cw = cr.width || innerWidth; ch = cr.height || innerHeight;
+  vbar();
   cv.width = Lc.width = Math.round(cw * dpr); cv.height = Lc.height = Math.round(ch * dpr); dirty = 1;
 }
 addEventListener('resize', rs); addEventListener('orientationchange', () => setTimeout(rs, 300)); addEventListener('pageshow', rs);
 if (window.ResizeObserver) new ResizeObserver(rs).observe(cv);
-if (window.visualViewport) visualViewport.addEventListener('resize', rs);
-rs(); setTimeout(rs, 400); setTimeout(rs, 1500);
+if (window.visualViewport) { visualViewport.addEventListener('resize', rs); visualViewport.addEventListener('scroll', vbar); }
+addEventListener('scroll', vbar); addEventListener('touchend', () => setTimeout(vbar, 50), { passive: true });
+rs(); setTimeout(rs, 400); setTimeout(rs, 1500); setTimeout(rs, 3500);
 
 // ---------- networking ----------
 function setReady(r) {
