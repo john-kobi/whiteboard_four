@@ -4,6 +4,16 @@ const PORT = process.env.PORT || 3000;
 const DIR = path.join(process.env.DATA_DIR || __dirname, 'data');
 // Works with files in a public/ folder OR all in the same folder as server.js (only these two files are ever served)
 const PUB = fs.existsSync(path.join(__dirname, 'public')) ? path.join(__dirname, 'public') : __dirname;
+const pkgDir = n => { try { return path.dirname(require.resolve(n + '/package.json')); } catch (e) { return null; } };
+function VEND(f) {
+  const jq = pkgDir('jquery'), mq = pkgDir('mathquill'); if (!jq || !mq) return null;
+  if (f === '/vendor/jquery.js') return [path.join(jq, 'dist/jquery.min.js'), 'application/javascript; charset=utf-8'];
+  if (f === '/vendor/mathquill.js') return [path.join(mq, 'build/mathquill.min.js'), 'application/javascript; charset=utf-8'];
+  if (f === '/vendor/mathquill.css') return [path.join(mq, 'build/mathquill.css'), 'text/css; charset=utf-8'];
+  const m = f.match(/^\/vendor\/font\/(Symbola(?:-basic)?\.(woff2|woff))$/);
+  if (m) return [path.join(mq, 'build/font', m[1]), m[2] === 'woff2' ? 'font/woff2' : 'font/woff'];
+  return null;
+}
 const ALLOW = new Set(['/index.html', '/app.js', '/calc.js', '/notebooks.html']);
 const UP = path.join(DIR, 'uploads'), MAXIMG = 15 * 1024 * 1024;
 const IDF = /^[a-f0-9]{16}\.(png|jpg|gif|webp)$/;
@@ -147,6 +157,8 @@ const srv = http.createServer((q, r) => {
   }
   if (f === '/') f = '/index.html';
   const p = path.join(PUB, path.normalize(f));
+  const vend = VEND(f); // the calculator's maths input editor (MathQuill + jQuery), served from node_modules
+  if (vend) return fs.readFile(vend[0], (e, buf) => e ? r.writeHead(404).end('Not found') : r.writeHead(200, { 'Content-Type': vend[1], 'Cache-Control': 'public, max-age=86400' }).end(buf));
   if (!ALLOW.has(f)) return r.writeHead(404).end('Not found');
   fs.readFile(p, (e, d) => {
     if (e) return r.writeHead(404).end('Not found');
@@ -155,15 +167,17 @@ const srv = http.createServer((q, r) => {
 });
 
 // Notebooks live in memory while in use and are saved (debounced) to the storage layer above.
-const nbs = {}, rooms = {}, timers = {}, dirtyAt = {}, loading = {}, pending = new Set();
+const nbs = {}, rooms = {}, timers = {}, dirtyAt = {}, loading = {}, pending = new Set(), ver = {};
+const tell = (id, t) => { const m = JSON.stringify({ t }); for (const c of rooms[id] || []) if (c.readyState === 1) c.send(m); }; // lets open pages show Saved / Saving
 const clean = s => String(s).replace(/[^\w-]/g, '').slice(0, 40) || 'main';
 const load = id => nbs[id] ? Promise.resolve(nbs[id]) : (loading[id] = loading[id] || loadNb(id).then(
   n => { nbs[id] = n; delete loading[id]; return n; }, e => { delete loading[id]; throw e; }));
 function save(id) { // saves ~1s after the last change, and at least every 5s during continuous drawing
-  const now = Date.now(); dirtyAt[id] = dirtyAt[id] || now; pending.add(id); clearTimeout(timers[id]);
+  const now = Date.now(); dirtyAt[id] = dirtyAt[id] || now; pending.add(id); ver[id] = (ver[id] || 0) + 1; clearTimeout(timers[id]);
   timers[id] = setTimeout(() => {
     delete dirtyAt[id]; pending.delete(id);
-    persist(id).catch(e => { console.error('save failed for', id + ':', e.message); pending.add(id); });
+    const v = ver[id];
+    persist(id).then(() => { if (ver[id] === v) tell(id, 'saved'); }, e => { console.error('save failed for', id + ':', e.message); pending.add(id); tell(id, 'savefail'); });
   }, Math.min(1000, Math.max(0, dirtyAt[id] + 5000 - now)));
 }
 
