@@ -271,17 +271,18 @@ function endDrag() {
   if (JSON.stringify(o) !== JSON.stringify(n)) pushU({ b, upd: [[m.id, o, n]] });
 }
 const COARSE = !!(window.matchMedia && matchMedia('(pointer:coarse)').matches);
+const lockImg = new Image(); lockImg.src = WBI.url('lockfill'); lockImg.onload = () => { try { render(); } catch (e) {} };
 function overlay() {
   const m = selImg(); if (!m) return;
   const x = (m.x * v.k + v.x) * dpr, y = (m.y * v.k + v.y) * dpr, w = m.w * v.k * dpr, h = m.h * v.k * dpr;
   g.lineWidth = 2 * dpr; g.strokeStyle = m.l ? '#888' : '#2f6fed'; g.setLineDash(m.l ? [6 * dpr, 4 * dpr] : []); g.strokeRect(x, y, w, h); g.setLineDash([]);
-  if (m.l) { g.font = 16 * dpr + 'px sans-serif'; g.fillText('🔒', x + 4 * dpr, y + 18 * dpr); return; }
+  if (m.l) { g.fillStyle = '#fff'; g.beginPath(); g.arc(x + 16 * dpr, y + 16 * dpr, 13 * dpr, 0, 6.2832); g.fill(); if (lockImg.complete) g.drawImage(lockImg, x + 7 * dpr, y + 7 * dpr, 18 * dpr, 18 * dpr); return; }
   g.fillStyle = '#fff'; const hh = (COARSE ? 9 : 5) * dpr; // bigger handles on touchscreens
   for (const [cx, cy] of [[x, y], [x + w, y], [x, y + h], [x + w, y + h]]) { g.fillRect(cx - hh, cy - hh, 2 * hh, 2 * hh); g.strokeRect(cx - hh, cy - hh, 2 * hh, 2 * hh); }
 }
 function updIb() {
   const m = selImg(); $('ib').hidden = !m;
-  if (m) { $('ilk').textContent = m.l ? '🔓 Unlock' : '🔒 Lock'; $('ide').disabled = !!m.l; }
+  if (m) { $('ilk').innerHTML = m.l ? WBI.h('unlock') + ' Unlock' : WBI.h('lock') + ' Lock'; $('ide').disabled = !!m.l; }
 }
 function toast(t) { const e = $('tt'); e.textContent = t; e.hidden = false; clearTimeout(toast.t); toast.t = setTimeout(() => { e.hidden = true; }, 4000); }
 const lastSnap = {}; // board id -> the most recent graph snapshot, so the next one is placed beside it
@@ -402,7 +403,7 @@ addEventListener('keyup', e => { if (e.code === 'Space') { if (spaceDown) e.prev
 addEventListener('blur', () => { spaceDown = 0; });
 
 
-$('ft').onclick = () => { fingerDraw = 1 - fingerDraw; $('ft').textContent = fingerDraw ? '☝ Finger: Draw' : '☝ Finger: Pan'; };
+$('ft').onclick = () => { fingerDraw = 1 - fingerDraw; $('ft').innerHTML = WBI.h('finger') + (fingerDraw ? ' Finger: Draw' : ' Finger: Pan'); };
 if (!('ontouchstart' in window) && !navigator.maxTouchPoints) $('ft').hidden = true; // only useful on touchscreens
 addEventListener('gesturestart', e => e.preventDefault()); // stop iPad Safari page-zooming
 // no text selection / long-press menus anywhere except in the notebook name box
