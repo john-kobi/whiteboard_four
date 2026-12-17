@@ -370,6 +370,7 @@ $('dbtn').onclick = () => {
 };
 function setTool(t) {
   tool = t;
+  if (t !== 'select' && sel) { sel = null; updIb(); dirty = 1; } // leaving the Select tool deselects the image, so its bar goes away
   document.querySelectorAll('[data-t]').forEach(b => b.classList.toggle('on', b.dataset.t === t));
   $('sz').value = S[t] || 4; $('em').hidden = t !== 'eraser'; $('col').hidden = t !== 'pen'; $('sw').hidden = t === 'hand' || t === 'select';
   cv.style.cursor = cc();
