@@ -336,10 +336,13 @@
 
   // ----- MathQuill (the maths editor) is fetched the first time a calculator opens -----
   let MQ = null, mqLoading = null;
-  function loadMQ() {
+  function loadMQ() { // tries this server first, then a public copy, so the editor still loads if the server's copy is missing
     if (MQ) return Promise.resolve(MQ); if (mqLoading) return mqLoading;
-    const L = (u, css) => new Promise((ok, no) => { const e = document.createElement(css ? 'link' : 'script'); if (css) { e.rel = 'stylesheet'; e.href = u; } else e.src = u; e.onload = ok; e.onerror = no; document.head.append(e); });
-    mqLoading = L('/vendor/mathquill.css', 1).then(() => L('/vendor/jquery.js')).then(() => L('/vendor/mathquill.js')).then(() => { MQ = window.MathQuill.getInterface(2); return MQ; }, e => { mqLoading = null; throw e; });
+    const L = (u, css) => new Promise((ok, no) => { const e = document.createElement(css ? 'link' : 'script'); if (css) { e.rel = 'stylesheet'; e.href = u; } else e.src = u; e.onload = ok; e.onerror = () => { e.remove(); no(new Error(u)); }; document.head.append(e); });
+    const CDN = 'https://cdn.jsdelivr.net/npm/';
+    const SRC = [['/vendor/mathquill.css', '/vendor/jquery.js', '/vendor/mathquill.js'], [CDN + 'mathquill@0.10.1-a/build/mathquill.css', CDN + 'jquery@3.7.1/dist/jquery.min.js', CDN + 'mathquill@0.10.1-a/build/mathquill.min.js']];
+    const attempt = k => { const [c, j, m] = SRC[k]; return L(c, 1).then(() => window.jQuery ? 0 : L(j)).then(() => L(m)).then(() => { MQ = window.MathQuill.getInterface(2); return MQ; }); };
+    mqLoading = attempt(0).catch(() => attempt(1)).catch(e => { mqLoading = null; throw e; });
     return mqLoading;
   }
   const MQCFG = { spaceBehavesLikeTab: true, charsThatBreakOutOfSupSub: '+-=<>', supSubsRequireOperand: true, restrictMismatchedBrackets: false,
