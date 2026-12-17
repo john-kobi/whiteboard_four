@@ -16,7 +16,7 @@ canvas{position:fixed;inset:0;width:100%;height:100%;touch-action:none}
 #gp b{font-size:12px;color:#666;font-weight:600}
 #sws{display:flex;gap:6px;flex-wrap:wrap}
 #sws button{width:28px;height:28px;padding:0;border-radius:50%;border:2px solid #bbb}
-#boards{bottom:max(10px,env(safe-area-inset-bottom));left:10px;max-width:calc(100vw - 20px);flex-wrap:nowrap}
+#boards{bottom:calc(max(10px,env(safe-area-inset-bottom)) + var(--vb,0px));left:10px;max-width:calc(100vw - 20px);flex-wrap:nowrap}
 #boards button{flex:none}
 #boards .sep{width:1px;align-self:stretch;background:#d8d8d8;flex:none}
 #tabs{display:flex;gap:6px;overflow-x:auto;min-width:0;max-width:min(62vw,720px);flex:0 1 auto;scrollbar-width:thin;padding:1px;scroll-behavior:smooth}
@@ -29,9 +29,9 @@ input[type=color]{width:32px;height:28px;padding:0;border:1px solid #ccc;border-
 input[type=range]{width:90px}
 select{font:inherit;padding:4px;border-radius:6px;border:1px solid #ccc}
 #nbn{font:inherit;padding:4px 6px;border:1px solid #ccc;border-radius:6px;width:110px}
-#msg{bottom:10px;right:10px;background:#fff3cd;border-color:#e0c36a;max-width:min(340px,60vw)}
-#ib{bottom:66px;left:10px}
-#tt{bottom:62px;right:10px;background:#fde8e8;border-color:#e0a0a0;max-width:min(340px,60vw)}
+#msg{bottom:calc(10px + var(--vb,0px));right:10px;background:#fff3cd;border-color:#e0c36a;max-width:min(340px,60vw)}
+#ib{bottom:calc(66px + var(--vb,0px));left:10px}
+#tt{bottom:calc(62px + var(--vb,0px));right:10px;background:#fde8e8;border-color:#e0a0a0;max-width:min(340px,60vw)}
 #zs{display:flex;gap:3px}#zs button{padding:5px 7px}
 #st{font-size:16px;color:#d33}#zl{cursor:pointer;color:#555;min-width:42px;text-align:center}
 /* ---- Sky theme: soft light-blue pill style ---- */
@@ -52,6 +52,9 @@ input[type=range]{accent-color:var(--sky)}
   background:radial-gradient(circle,var(--c,#fff) 0 31%,#fff 32% 39%,transparent 40%),conic-gradient(#f33,#ff3,#3f3,#3ff,#33f,#f3f,#f33);
   box-shadow:0 0 0 2px #fff,0 1px 5px #0003}
 #col::-webkit-color-swatch-wrapper{padding:0;opacity:0}#col::-webkit-color-swatch{border:0}#col::-moz-color-swatch{border:0;opacity:0}
+button{display:inline-flex;align-items:center;justify-content:center;gap:6px}
+#tabs button{display:block}
+#st{display:inline-flex;align-items:center;gap:6px}
 </style></head>
 <body>
 <canvas id="cv"></canvas>
