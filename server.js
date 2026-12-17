@@ -14,7 +14,7 @@ function VEND(f) {
   if (m) return [path.join(mq, 'build/font', m[1]), m[2] === 'woff2' ? 'font/woff2' : 'font/woff'];
   return null;
 }
-const ALLOW = new Set(['/index.html', '/app.js', '/calc.js', '/notebooks.html']);
+const ALLOW = new Set(['/index.html', '/app.js', '/calc.js', '/icons.js', '/notebooks.html']);
 const UP = path.join(DIR, 'uploads'), MAXIMG = 15 * 1024 * 1024;
 const IDF = /^[a-f0-9]{16}\.(png|jpg|gif|webp)$/;
 const IMT = { png: 'image/png', jpg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp' };
