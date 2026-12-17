@@ -16,7 +16,7 @@ input{font:inherit;padding:8px 10px;border:1px solid #c9cfdb;border-radius:8px;w
 details{background:#fff;border:1px solid #dde2ec;border-radius:12px;margin-bottom:12px;overflow:hidden}
 summary{display:flex;align-items:center;gap:10px;padding:14px 16px;cursor:pointer;list-style:none;font-weight:600}
 summary::-webkit-details-marker{display:none}
-summary::before{content:"▸";color:#888;transition:transform .15s;width:14px}
+summary::before{content:"";width:14px;height:14px;background:#888;-webkit-mask:var(--car) center/contain no-repeat;mask:var(--car) center/contain no-repeat;transition:transform .15s;flex:none}
 details[open]>summary::before{transform:rotate(90deg)}
 .meta{color:#888;font-weight:400;font-size:13px}
 .sp{flex:1}
@@ -34,23 +34,27 @@ body.sel #selbar{display:flex}
 button:disabled{opacity:.45;cursor:default}
 .note{color:#777;font-size:13px;margin-top:26px}
 .empty{color:#888;padding:20px 0}
+button,.btn{display:inline-flex;align-items:center;gap:6px}
+h1{display:flex;align-items:center;gap:10px}h1 .ic svg{width:30px;height:30px}
 </style></head>
 <body><main>
-<h1>📚 Notebooks</h1>
+<h1><span data-i="books"></span> Notebooks</h1>
 <p class="sub">Open a notebook to jump into its boards, or tap a notebook's arrow to see a snapshot of each board.</p>
 <div class="top">
-  <button class="pri" id="new">＋ New notebook</button>
+  <button class="pri" id="new"><span data-i="plus"></span> New notebook</button>
   <span style="color:#999">or</span>
   <input id="nm" placeholder="Notebook name" maxlength="40" autocapitalize="off" autocomplete="off">
   <button id="go">Open</button>
   <span class="sp"></span>
-  <button id="selbtn">☑ Select</button>
+  <button id="selbtn"><span data-i="check"></span> Select</button>
 </div>
-<div id="selbar"><strong id="cnt">0 selected</strong><button id="all">Select all</button><button class="danger" id="delsel" disabled>🗑 Delete selected</button><span class="sp"></span><button id="done">Done</button></div>
+<div id="selbar"><strong id="cnt">0 selected</strong><button id="all">Select all</button><button class="danger" id="delsel" disabled><span data-i="trash"></span> Delete selected</button><span class="sp"></span><button id="done">Done</button></div>
 <div id="list"></div>
 <p class="note">This page lists every notebook stored on this server, so anyone who has this page's link can see, open, rename and delete all of them. Keep the link between the people who should have access.</p>
 </main>
+<script src="icons.js"></script>
 <script>
+document.documentElement.style.setProperty("--car", 'url("' + WBI.url("chevright", "#000") + '")');
 const $ = i => document.getElementById(i);
 const clean = s => String(s).replace(/[^\w-]/g, '').slice(0, 40);
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -147,7 +151,7 @@ function paint() {
   list.forEach(x => {
     const d = document.createElement('details'), when = new Date(x.t).toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
     d.innerHTML = (selMode ? '<summary><input type="checkbox" class="ck" aria-label="Select notebook">' : '<summary>') + '<span>' + esc(x.id) + '</span><span class="meta">' + x.boards + (x.boards === 1 ? ' board' : ' boards') + ' · edited ' + esc(when) + '</span><span class="sp"></span>'
-      + (selMode ? '' : '<button class="rn" title="Rename this notebook">✏️ Rename</button><button class="dl danger" title="Delete this notebook">🗑 Delete</button>') + '<a class="btn" href="./?nb=' + encodeURIComponent(x.id) + '">Open</a></summary><div class="body"></div>';
+      + (selMode ? '' : '<button class="rn" title="Rename this notebook">' + WBI.h('rename') + ' Rename</button><button class="dl danger" title="Delete this notebook">' + WBI.h('trash') + ' Delete</button>') + '<a class="btn" href="./?nb=' + encodeURIComponent(x.id) + '">Open</a></summary><div class="body"></div>';
     d.querySelector('a').onclick = e => e.stopPropagation();
     if (selMode) {
       const ck = d.querySelector('.ck'), sm = d.querySelector('summary'); ck.checked = sel.has(x.id);
