@@ -38,8 +38,11 @@ rs(); setTimeout(rs, 400); setTimeout(rs, 1500);
 // ---------- networking ----------
 function setReady(r) {
   ready = r; if (!r) cs = null;
-  $('msg').hidden = !!r; $('st').style.color = r ? '#2a2' : '#d33'; $('st').title = r ? 'Live' : 'Offline';
+  $('msg').hidden = !!r; showSt(r ? 'ok' : 'off');
 }
+// Status next to the dot: green Saved (stored in the database), amber Saving..., red Offline / Not saved
+const ST = { ok: ['#2a2', 'Saved'], busy: ['#e8a200', 'Saving…'], off: ['#d33', 'Offline, reconnecting…'], fail: ['#d33', 'Not saved, retrying…'] };
+function showSt(k) { const [c, t] = ST[k]; $('st').style.color = c; $('stt').textContent = t; $('st').title = t; }
 function conn() {
   if (!nb) return;
   try { ws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host); }
@@ -49,8 +52,9 @@ function conn() {
   ws.onclose = () => { setReady(0); setTimeout(conn, 1500); };
 }
 // Only send once the server has confirmed the notebook (drawing is disabled until then, so nothing is silently lost).
-const send = o => { if (ready && ws.readyState === 1) ws.send(JSON.stringify(o)); };
+const send = o => { if (ready && ws.readyState === 1) { ws.send(JSON.stringify(o)); showSt('busy'); } };
 function on(d) {
+  if (d.t === 'saved') return showSt('ok'); if (d.t === 'savefail') return showSt('fail');
   const A = d.b && (strokes[d.b] || (strokes[d.b] = []));
   if (d.t === 'init') { boards = d.boards; strokes = d.strokes; images = d.images || {}; sel = null; updIb(); if (wantBoard && boards.some(b => b.id === wantBoard)) cur = wantBoard; wantBoard = null;
     if (!boards.some(b => b.id === cur)) cur = boards[0].id; loadLook(); tabs(); ub(); setReady(1); }
