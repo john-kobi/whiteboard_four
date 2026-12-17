@@ -92,7 +92,7 @@ const pushU = a => { const h = hs(); h.u.push(a); h.r = []; ub(); };
 $('un').onclick = () => { if (!ready) return; const h = hs(), a = h.u.pop(); if (a) { ap(inv(a)); h.r.push(a); } ub(); };
 $('re').onclick = () => { if (!ready) return; const h = hs(), a = h.r.pop(); if (a) { ap(a); h.u.push(a); } ub(); };
 addEventListener('keydown', e => {
-  if (e.target.closest && e.target.closest('#calc')) return; // typing in the calculator
+  if (e.target.closest && e.target.closest('.calc')) return; // typing in the calculator
   if ((e.key === 'Delete' || e.key === 'Backspace') && sel && !/INPUT|SELECT/.test(e.target.tagName)) { e.preventDefault(); $('ide').click(); return; }
   if (!(e.ctrlKey || e.metaKey)) return;
   const k = e.key.toLowerCase();
@@ -280,7 +280,8 @@ function updIb() {
   if (m) { $('ilk').textContent = m.l ? '🔓 Unlock' : '🔒 Lock'; $('ide').disabled = !!m.l; }
 }
 function toast(t) { const e = $('tt'); e.textContent = t; e.hidden = false; clearTimeout(toast.t); toast.t = setTimeout(() => { e.hidden = true; }, 4000); }
-async function addFile(f) {
+const lastSnap = {}; // board id -> the most recent graph snapshot, so the next one is placed beside it
+async function addFile(f, opt) {
   if (!ready) return toast('Not connected yet. Try again in a moment.');
   if (!/^image\/(png|jpeg|gif|webp)$/.test(f.type)) return toast('Only PNG, JPEG, GIF or WebP images can be added.');
   if (f.size > 15 * 1024 * 1024) return toast('That image is over the 15 MB limit.');
@@ -293,6 +294,14 @@ async function addFile(f) {
     const { f: fid } = await r.json(), nw = el.naturalWidth, nh = el.naturalHeight;
     const w = Math.min(nw, cw * 0.4 / v.k), h = w * nh / nw;
     const m = { id: uid(), f: fid, name: f.name || 'image', x: (cw / 2 - v.x) / v.k - w / 2, y: (ch / 2 - v.y) / v.k - h / 2, w, h, nw, nh, l: 0 };
+    if (opt && opt.snap) { // graph snapshots line up left to right: each goes just right of the previous one
+      const pv = (images[b] || []).find(x => x.id === lastSnap[b]);
+      if (pv) {
+        m.x = pv.x + pv.w + 20 / v.k; m.y = pv.y;
+        if (b === cur) { const r = (m.x + m.w) * v.k + v.x, mx = cw - 20; if (r > mx || m.x * v.k + v.x < 20) { v.x -= r - mx; dirty = 1; } } // slide the view so the new one is in sight
+      }
+      lastSnap[b] = m.id;
+    }
     const a = { b, iadd: [m] }; ap(a); pushU(a);
     if (b === cur) { sel = m.id; setTool('select'); updIb(); }
   } catch (e) { toast('Could not add that image.'); }
@@ -384,7 +393,7 @@ addEventListener('pointerdown', e => {
 }, true);
 addEventListener('keydown', e => { if (e.key === 'Escape') $('gp').hidden = true; });
 // Space + drag pans with a mouse
-addEventListener('keydown', e => { if (e.code === 'Space' && !/INPUT|SELECT|TEXTAREA/.test(e.target.tagName) && !(e.target.closest && e.target.closest('#calc'))) { spaceDown = 1; e.preventDefault(); } });
+addEventListener('keydown', e => { if (e.code === 'Space' && !/INPUT|SELECT|TEXTAREA/.test(e.target.tagName) && !(e.target.closest && e.target.closest('.calc'))) { spaceDown = 1; e.preventDefault(); } });
 addEventListener('keyup', e => { if (e.code === 'Space') { if (spaceDown) e.preventDefault(); spaceDown = 0; } }); // (stops a focused toolbar button being 'pressed' by the space bar)
 addEventListener('blur', () => { spaceDown = 0; });
 
@@ -393,15 +402,19 @@ $('ft').onclick = () => { fingerDraw = 1 - fingerDraw; $('ft').textContent = fin
 if (!('ontouchstart' in window) && !navigator.maxTouchPoints) $('ft').hidden = true; // only useful on touchscreens
 addEventListener('gesturestart', e => e.preventDefault()); // stop iPad Safari page-zooming
 // no text selection / long-press menus anywhere except in the notebook name box
-addEventListener('selectstart', e => { if (!(e.target.closest && e.target.closest('input'))) e.preventDefault(); });
-addEventListener('contextmenu', e => { if (!(e.target.closest && e.target.closest('input'))) e.preventDefault(); });
-let calcLoading = 0; // the calculator (calc.js) is only fetched the first time it is opened
-$('cb').onclick = () => {
-  if (window.WBCalc) return WBCalc.toggle();
+addEventListener('selectstart', e => { if (!(e.target.closest && e.target.closest('input, .calc'))) e.preventDefault(); });
+addEventListener('contextmenu', e => { if (!(e.target.closest && e.target.closest('input, .calc'))) e.preventDefault(); });
+let calcLoading = 0; // the calculators (calc.js) are only fetched the first time one is opened
+const openCalc = kind => {
+  if (window.WBCalc) return WBCalc.toggle(kind);
   if (calcLoading) return; calcLoading = 1;
   const s = document.createElement('script'); s.src = 'calc.js';
-  s.onload = () => { calcLoading = 0; WBCalc.toggle(); }; s.onerror = () => { calcLoading = 0; toast('Could not load the calculator.'); };
+  s.onload = () => { calcLoading = 0; WBCalc.toggle(kind); }; s.onerror = () => { calcLoading = 0; toast('Could not load the calculator.'); };
   document.head.append(s);
 };
+$('cb').onclick = () => openCalc('graph');
+$('cs').onclick = () => openCalc('sci');
 $('hm').onclick = () => { location.href = 'notebooks.html'; };
 zoomAt(0, 0, 1); setTool('pen'); loadLook(); tabs(); ub(); render(); conn();
+// colour wheel button: show the current pen colour in its centre (also follows automatic colour changes)
+{ const cb = $('col'); let lastC = ''; const sync = () => { if (cb.value !== lastC) { lastC = cb.value; cb.style.setProperty('--c', lastC); } }; cb.addEventListener('input', sync); setInterval(sync, 250); sync(); }
