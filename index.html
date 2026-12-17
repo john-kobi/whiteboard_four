@@ -56,20 +56,20 @@ input[type=range]{accent-color:var(--sky)}
 <body>
 <canvas id="cv"></canvas>
 <div id="tools" class="bar">
-  <button id="hm" title="All notebooks">📚</button>
-  <button data-t="pen" class="on">✏️ Pen</button>
-  <button data-t="eraser">🧽 Eraser</button>
-  <button data-t="select">👆 Select</button>
+  <button id="hm" title="All notebooks"><span data-i="home"></span></button>
+  <button data-t="pen" class="on"><span data-i="pen"></span> Pen</button>
+  <button data-t="eraser"><span data-i="eraser"></span> Eraser</button>
+  <button data-t="select"><span data-i="select"></span> Select</button>
   <input type="color" id="col" value="#ffffff" title="Colour">
   <label id="sw">Size <input type="range" id="sz" min="1" max="60" value="4"></label>
   <select id="em" hidden title="Eraser mode"><option value="p">Partial</option><option value="w">Whole line</option></select>
-  <button id="un" title="Undo (Ctrl+Z)">↶ Undo</button>
-  <button id="re" title="Redo (Ctrl+Shift+Z)">↷ Redo</button>
-  <button id="ia">🖼 Image</button><input type="file" id="fi" accept="image/png,image/jpeg,image/gif,image/webp" hidden>
-  <button id="ft" title="What one finger does on a touchscreen (a pen always draws)">☝ Finger: Pan</button>
-  <button id="cs" title="Scientific calculator">🧮 Scientific</button>
-  <button id="cb" title="Graphing calculator">📈 Graphing</button>
-  <button id="gb" title="Page background and grid">🎨 Page &amp; grid</button>
+  <button id="un" title="Undo (Ctrl+Z)"><span data-i="undo"></span> Undo</button>
+  <button id="re" title="Redo (Ctrl+Shift+Z)"><span data-i="redo"></span> Redo</button>
+  <button id="ia"><span data-i="image"></span> Image</button><input type="file" id="fi" accept="image/png,image/jpeg,image/gif,image/webp" hidden>
+  <button id="ft" title="What one finger does on a touchscreen (a pen always draws)"><span data-i="finger"></span> Finger: Pan</button>
+  <button id="cs" title="Scientific calculator"><span data-i="scientific"></span> Scientific</button>
+  <button id="cb" title="Graphing calculator"><span data-i="graph"></span> Graphing</button>
+  <button id="gb" title="Page background and grid"><span data-i="grid"></span> Page &amp; grid</button>
   <span id="zs"><button data-z="0.5">50%</button><button data-z="1" class="on">100%</button><button data-z="2">200%</button></span>
   <span id="zl" title="Current zoom (click for 100%)">100%</span>
   <span id="st" title="Connection">● <span id="stt" style="font-size:12px;color:var(--sky-t)">Saved</span></span>
@@ -84,9 +84,10 @@ input[type=range]{accent-color:var(--sky)}
   <label>Spacing <input type="range" id="gs" min="10" max="200" step="5" value="40"></label>
   <label>Colour <input type="color" id="gc" value="#3b3b3b"></label>
 </div>
-<div id="ib" class="bar" hidden><button id="ilk">🔒 Lock</button><button id="idl">⬇ Download original</button><button id="ide">🗑 Delete</button></div>
+<div id="ib" class="bar" hidden><button id="ilk"><span data-i="lock"></span> Lock</button><button id="idl"><span data-i="download"></span> Download original</button><button id="ide"><span data-i="trash"></span> Delete</button></div>
 <div id="tt" class="bar" hidden></div>
-<div id="boards" class="bar"><button id="nbtn" title="Add a new board">＋ New board</button><div id="tabs"></div><span class="sep"></span><button id="rbtn" title="Rename the selected board">✏️</button><button id="dbtn" title="Delete the selected board">🗑</button></div>
+<div id="boards" class="bar"><button id="nbtn" title="Add a new board"><span data-i="plus"></span> New board</button><div id="tabs"></div><span class="sep"></span><button id="rbtn" title="Rename the selected board"><span data-i="rename"></span></button><button id="dbtn" title="Delete the selected board"><span data-i="trash"></span></button></div>
 <div id="msg" class="bar">Connecting to server… drawing is disabled until connected so nothing is lost.</div>
+<script src="icons.js"></script>
 <script src="app.js"></script>
 </body></html>
